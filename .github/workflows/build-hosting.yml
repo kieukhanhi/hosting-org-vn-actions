@@ -1,6 +1,11 @@
 name: Hosting.org.vn - Build Website
 run-name: Hosting build ${{ github.event.client_payload.request_id || github.run_id }}
 on:
+  # Changes to this workflow get a build-only integration check on main.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-hosting.yml'
   repository_dispatch:
     types: [wp_trigger_build]
   workflow_dispatch:
@@ -21,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      HOSTING_WP_ORIGIN: ${{ vars.HOSTING_WP_ORIGIN }}
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
       ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
       ZIP_PATH: source/upload/escvn.zip
     steps:
@@ -37,9 +42,11 @@ jobs:
           if [[ "$EVENT" == repository_dispatch ]]; then
             [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::Invalid WordPress request ID"; exit 1; }
           fi
-          test -n "$SOURCE_REPO_PAT" || { echo "::error::Missing SOURCE_REPO_PAT"; exit 1; }
-          test -n "$ENV_FILE" || { echo "::error::Missing ENV_FILE"; exit 1; }
-          test -n "$HOSTING_WP_ORIGIN" || { echo "::error::Missing HOSTING_WP_ORIGIN Actions variable"; exit 1; }
+          missing=0
+          test -n "$SOURCE_REPO_PAT" || { echo "::error::Missing SOURCE_REPO_PAT"; missing=1; }
+          test -n "$ENV_FILE" || { echo "::error::Missing ENV_FILE"; missing=1; }
+          [[ "$missing" == 0 ]] || exit 1
+          [[ "$HOSTING_WP_ORIGIN" == https://admin.hosting.org.vn ]] || { echo "::error::Unexpected WordPress origin"; exit 1; }
       - name: Checkout hosting Actions
         uses: actions/checkout@v4
         with:
