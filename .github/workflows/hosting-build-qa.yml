@@ -20,3 +20,6 @@ jobs:
           persist-credentials: false
       - name: Check Python syntax
         run: python3 -m py_compile scripts/hosting/*.py
+
+      - name: Test fixed frontend normalization and rejected targets
+        run: python3 scripts/hosting/test_hosting_env.py
