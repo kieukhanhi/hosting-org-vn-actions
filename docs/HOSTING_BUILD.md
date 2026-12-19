@@ -2,7 +2,7 @@
 
 Ba repository duy nhất: `kieukhanhi/hosting-org-vn-actions`, `kieukhanhi/hosting-org-vn-astro` và `kieukhanhi/hosting-org-vn-php`, nhánh main.
 
-Đích duy nhất: https://webnew.hosting.org.vn/ — /domains/webnew.hosting.org.vn/public_html/. WordPress là nguồn CMS, không cần build PHP ở mỗi lượt Astro.
+Đích duy nhất: https://webnew.hosting.org.vn/ — /domains/webnew.hosting.org.vn/public_html/. WordPress là nguồn CMS tại https://admin.hosting.org.vn/wp-admin (workflow cố định origin https://admin.hosting.org.vn), không cần build PHP ở mỗi lượt Astro.
 
 ## Cấu hình một lần
 
@@ -10,9 +10,8 @@ Trong Settings → Secrets and variables → Actions của **hosting-org-vn-acti
 
 | Loại | Tên | Giá trị |
 |---|---|---|
-| Variable | HOSTING_WP_ORIGIN | URL gốc HTTPS của WordPress mới, thuộc hosting.org.vn; không có /wp-admin |
 | Secret | SOURCE_REPO_PAT | PAT chỉ đọc Contents của 2 repo private hosting Astro và PHP |
-| Secret | ENV_FILE | .env của website mới; WC_URL=HOSTING_WP_ORIGIN, WC_URL_CLIENT=https://webnew.hosting.org.vn; giữ đủ các cấu hình dữ liệu/SSR cần thiết |
+| Secret | ENV_FILE | .env của website mới; WC_URL=https://admin.hosting.org.vn, WC_URL_CLIENT=https://webnew.hosting.org.vn; giữ đủ các cấu hình dữ liệu/SSR cần thiết |
 | Secret | FTP_SERVER | hostname FTPS DirectAdmin |
 | Secret | FTP_USERNAME | tài khoản FTPS chỉ có quyền trên website mới và WordPress tương ứng |
 | Secret | FTP_PASSWORD | mật khẩu FTPS |
@@ -23,7 +22,7 @@ Không gửi token hoặc .env qua chat, không commit lên Git. Sau khi xoay SO
 
 ## Trình tự
 
-1. Chạy workflow **Hosting.org.vn - Build Website** bằng Run workflow, deploy=false. Build và kiểm tra ZIP; không đưa ZIP hoặc .env thành artifact công khai.
+1. Chạy workflow **Hosting.org.vn - Build Website** bằng Run workflow, deploy=false. Khi sửa workflow này trên main, GitHub cũng tự chạy build-only; không deploy. Build và kiểm tra ZIP; không đưa ZIP hoặc .env thành artifact công khai.
 2. Chạy **Hosting.org.vn - Install WordPress build bridge**, confirm=INSTALL_WEBNEW. Chỉ triển khai các file đã liệt kê và hai khóa riêng bên ngoài public_html bằng FTPS xác minh TLS, kiểm tra HMAC readback, tự rollback khi lỗi. Không sửa wp-config.php hay database.
 3. Mở WordPress mới, vào Build Website. Nút gửi repository_dispatch/wp_trigger_build, workflow build-hosting.yml chạy trên main. WordPress theo dõi đúng request_id theo run-name.
 4. Build tải dữ liệu mới, kiểm tra entry SSR, tạo ZIP, cập nhật .env đã được kiểm tra truy cập công khai, upload FTPS, activate PHP kiểm tra checksum, xác nhận homepage trả marker SHA mới. Chỉ khi workflow có conclusion success WordPress mới ack chính xác snapshot thay đổi.
