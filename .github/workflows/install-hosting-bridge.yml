@@ -46,4 +46,4 @@ jobs:
             php -l "$file"
           done
       - name: Install allowlisted bridge and verify signed readback
-        run: python3 scripts/hosting/bootstrap.py
+        run: python3 scripts/hosting/with-hosting-env.py bootstrap.py
