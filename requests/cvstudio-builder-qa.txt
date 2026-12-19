@@ -1,0 +1,9 @@
+test_target=admin.esc.vn
+page_id=55454
+expected_tables=cvstudio_00,cvstudio_01,cvstudio_02
+astro_sha=bde35516901b7c4409c9186f9144f616ad976fd2
+wordpress_provision_run=38740183814
+production_deploy_run=38744865982
+mode=read_only_click_and_inspect_builder
+qa_retry_reason=Corrected preview textarea selector from esc-vb-edit-field to actual esc-vb-edit-title; prior run 38745341989 rendered all 3 sections and opened text editor.
+qa_retry_reason_2=Wait for asynchronous editable-text API before checking the field, and log WordPress Builder error details on timeout.

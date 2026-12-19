@@ -1,0 +1,65 @@
+name: Promotion Center step 7 CMS release
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-step7-cms.txt']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-promotion-center-step7-cms
+  cancel-in-progress: false
+
+jobs:
+  integrate:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate bounded request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'page_id=606' requests/promotion-center-step7-cms.txt
+          grep -Fqx 'slug=khuyen-mai' requests/promotion-center-step7-cms.txt
+          grep -Fqx 'table=khuyenmai_00' requests/promotion-center-step7-cms.txt
+          grep -Fqx 'scope=page_content_only' requests/promotion-center-step7-cms.txt
+          node --check scripts/promotion-center-step7-cms.mjs
+
+      - name: Validate WordPress credentials
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_URL"
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+
+      - name: Integrate native ESC Table into Page 606
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/promotion-center-step7-cms.mjs
+
+      - name: Upload CMS evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-center-step7-cms-${{ github.run_id }}
+          path: promotion-step7-cms-evidence/
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,1 @@
+Kiểm thử Astro Mini Build sau khi bổ sung component ENextcloud_00 dùng chung renderer ECloudHosting_00. Astro master 01f065bda4c2fd46060b43f2509b77e87d623a57; xác minh SSG metadata, fragment compiler và Product transformer; QA NO DEPLOY. 18/12/2026.

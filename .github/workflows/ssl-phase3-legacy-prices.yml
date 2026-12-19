@@ -1,0 +1,21 @@
+name: Compare legacy Sectigo prices
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase3-legacy-prices.yml', 'scripts/ssl-phase3-legacy-price-audit.mjs']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase3-legacy-price-audit.mjs
+          node scripts/ssl-phase3-legacy-price-audit.mjs

@@ -1,0 +1,114 @@
+name: ESC Microsoft Licenses VI-EN Stage 1 Inventory (Read-only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/microsoft-licenses-stage1.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-microsoft-licenses-stage1
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check syntax and prepare public browser
+        run: |
+          node --check scripts/microsoft-licenses-stage1.mjs
+          python3 -m py_compile scripts/wordpress-home-en-sync.py
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Inventory the two WordPress Page records and referenced ESC Tables (GET-only)
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,sys,json,hashlib,re,urllib.parse
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('wp_esc_read','scripts/wordpress-home-en-sync.py')
+          sync=importlib.util.module_from_spec(spec)
+          sys.modules[spec.name]=sync
+          spec.loader.exec_module(sync)
+          out=Path('artifacts/microsoft-licenses-stage1')
+          out.mkdir(parents=True,exist_ok=True)
+          report={'mode':'READ_ONLY','pages':{},'tables':{},'errors':[]}
+          wp=sync.WordPress()
+          authed=False
+          try:
+              wp.login()
+              authed=True
+          except Exception as e:
+              report['errors'].append('LOGIN_READ_UNAVAILABLE: '+type(e).__name__+': '+str(e)[:120])
+          report['authenticated_read']=authed
+          for lang,slug in (('vi','ban-quyen-microsoft'),('en','microsoft-licenses')):
+              try:
+                  url='/wp-json/wp/v2/pages?slug='+urllib.parse.quote(slug)+'&context='+('edit' if authed else 'view')
+                  items=wp.get_json(url,authenticated=authed)
+                  matches=[p for p in items if p.get('slug')==slug]
+                  if len(matches)!=1:
+                      report['errors'].append('PAGE_'+lang+'_IDENTITY_COUNT_'+str(len(matches)))
+                      continue
+                  p=matches[0]
+                  if authed and 'raw' not in (p.get('content') or {}):
+                      p=wp.private_page(int(p['id']))
+                  content=(p.get('content') or {}).get('raw') or (p.get('content') or {}).get('rendered') or ''
+                  acf=p.get('acf') or {}
+                  def av(k):
+                      value=acf.get(k)
+                      return value.get('value') if isinstance(value,dict) else value
+                  shortcodes=list(dict.fromkeys(re.findall(r'\[table\s+id\s*=\s*["\']?([A-Za-z0-9_-]+)',content,re.I)+re.findall(r'data-table-id\s*=\s*["\']([A-Za-z0-9_-]+)',content,re.I)))
+                  images=re.findall(r'<img\b[^>]+>',content,re.I)
+                  image_refs=[]
+                  for tag in images:
+                      src=re.search(r'\bsrc\s*=\s*["\']([^"\']+)',tag,re.I)
+                      alt=re.search(r'\balt\s*=\s*["\']([^"\']*)',tag,re.I)
+                      image_refs.append({'src':src.group(1) if src else '', 'alt':alt.group(1) if alt else ''})
+                  report['pages'][lang]={'id':p.get('id'),'slug':p.get('slug'),'status':p.get('status'),'modified_gmt':p.get('modified_gmt'),'title':(p.get('title') or {}).get('rendered'),'product_lang':av('product_lang'),'origin_page_id':av('origin_page_id'),'key':av('key'),'action':av('action'),'shortcodes':shortcodes,'image_refs':image_refs,'source_sha256':hashlib.sha256(content.encode()).hexdigest(),'content_length':len(content)}
+                  print('WP_PAGE_'+lang.upper()+' '+json.dumps(report['pages'][lang],ensure_ascii=False))
+              except Exception as e:
+                  report['errors'].append('WP_PAGE_'+lang.upper()+'_READ_FAILED: '+type(e).__name__+': '+str(e)[:160])
+          table_ids={'banquyenmicrosoft_00','banquyenmicrosoft_00_en'}
+          table_ids.update(x for p in report['pages'].values() for x in p.get('shortcodes',[]))
+          if len(table_ids)>20:
+              report['errors'].append('TABLE_REFERENCE_LIMIT')
+              table_ids={'banquyenmicrosoft_00','banquyenmicrosoft_00_en'}
+          for table_id in sorted(table_ids):
+              try:
+                  t=wp.table(table_id,allow_missing=True)
+                  if t is None:
+                      report['tables'][table_id]={'exists':False}
+                  else:
+                      items=t.get('items',[])
+                      report['tables'][table_id]={'exists':True,'id':t.get('id'),'title':t.get('title'),'component':t.get('component'),'meta_api':(t.get('meta') or {}).get('api'),'fields':t.get('fields'),'item_count':len(items),'items':[{k:v for k,v in item.items() if k in ('question','answer','title','key','api-key','api-title','price1')} for item in items[:35] if isinstance(item,dict)]}
+                  print('WP_TABLE '+table_id+' '+json.dumps(report['tables'][table_id],ensure_ascii=False)[:7000])
+              except Exception as e:
+                  report['errors'].append('WP_TABLE_'+table_id+'_READ_FAILED: '+type(e).__name__+': '+str(e)[:160])
+          (out/'cms.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print('CMS_INVENTORY_DONE auth='+str(authed)+' pages='+str(list(report['pages']))+' table_count='+str(len(report['tables']))+' errors='+str(len(report['errors'])))
+          for e in report['errors']: print('CMS_INVENTORY_ISSUE '+e)
+          PY
+      - name: Inspect live HTML, product sections, CTA, images, desktop and mobile
+        if: always()
+        run: node scripts/microsoft-licenses-stage1.mjs
+      - name: Preserve read-only comparison and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc-microsoft-licenses-stage1
+          path: artifacts/microsoft-licenses-stage1/
+          retention-days: 14
+          if-no-files-found: warn

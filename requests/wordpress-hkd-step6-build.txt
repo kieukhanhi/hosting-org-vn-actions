@@ -1,0 +1,4 @@
+step=6
+trigger=wordpress_build_website
+astro_sha=af3f52c300ef50a59619201c58a99ea4cee3b4e2
+attempt=hkd-registration-coordinate-picker

@@ -1,0 +1,9 @@
+workflow=Deploy ESC GitHub Trigger Runtime
+status=success
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=306767ba937b13ecf448b38a4669fe8f05337505
+run_id=46626594604
+run_attempt=1
+run_url=https://github.com/ngocnhanvo/escvn-actions/actions/runs/46626594604
+completed_at=2026-12-01T10:27:24Z

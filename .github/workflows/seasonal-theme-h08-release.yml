@@ -1,0 +1,141 @@
+name: Seasonal Theme H08 Production Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-theme-h08-release.yml'
+      - '.github/scripts/seasonal-theme-h08-release.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-seasonal-theme-h08
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 35
+    env:
+      LIVE_URL: https://esc.vn/
+      ASTRO_SHA: 8a5cb5f5fb46bac7765a19f23ec53299936fa924
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install H08 tools
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0 lighthouse@12.8.2
+
+      - name: Verify H08 script syntax
+        run: node --check .github/scripts/seasonal-theme-h08-release.mjs
+
+      - name: Lighthouse production baseline 5x Desktop/Mobile
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          mkdir -p seasonal-h08-evidence/lighthouse
+          export CHROME_PATH="$(node -e "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())")"
+          run_lh(){
+            target="$1"; form="$2"
+            for n in 1 2 3 4 5; do
+              extra=()
+              if [ "$form" = desktop ]; then extra+=(--preset=desktop); fi
+              ./node_modules/.bin/lighthouse "$LIVE_URL"                 --output=json                 --output-path="seasonal-h08-evidence/lighthouse/$target-$form-$n.json"                 --only-categories=performance,accessibility,best-practices,seo                 --quiet                 --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"                 "${extra[@]}"
+            done
+          }
+          run_lh before desktop
+          run_lh before mobile
+
+      - name: Configure schedule, verify Emergency Off, publish Astro master, and live smoke
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node .github/scripts/seasonal-theme-h08-release.mjs
+
+      - name: Lighthouse production after release 5x Desktop/Mobile
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(node -e "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())")"
+          run_lh(){
+            target="$1"; form="$2"
+            for n in 1 2 3 4 5; do
+              extra=()
+              if [ "$form" = desktop ]; then extra+=(--preset=desktop); fi
+              ./node_modules/.bin/lighthouse "$LIVE_URL"                 --output=json                 --output-path="seasonal-h08-evidence/lighthouse/$target-$form-$n.json"                 --only-categories=performance,accessibility,best-practices,seo                 --quiet                 --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"                 "${extra[@]}"
+            done
+          }
+          run_lh after desktop
+          run_lh after mobile
+
+      - name: Enforce production Lighthouse regression gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const dir='seasonal-h08-evidence/lighthouse';
+          const median=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
+          const read=(target,form)=>{
+            const runs=[];
+            for(let i=1;i<=5;i++){
+              const j=JSON.parse(fs.readFileSync(dir+'/'+target+'-'+form+'-'+i+'.json','utf8'));
+              const cat=n=>Number(j.categories[n]?.score)*100;
+              const audit=n=>Number(j.audits[n]?.numericValue);
+              runs.push({
+                performance:cat('performance'),
+                accessibility:cat('accessibility'),
+                bestPractices:cat('best-practices'),
+                seo:cat('seo'),
+                lcp:audit('largest-contentful-paint'),
+                tbt:audit('total-blocking-time'),
+                cls:audit('cumulative-layout-shift'),
+              });
+            }
+            const keys=Object.keys(runs[0]);
+            return {runs,median:Object.fromEntries(keys.map(k=>[k,median(runs.map(x=>x[k]))]))};
+          };
+          const result={};
+          let failed=false;
+          for(const form of ['desktop','mobile']){
+            const before=read('before',form);
+            const after=read('after',form);
+            const delta=Object.fromEntries(Object.keys(before.median).map(k=>[k,after.median[k]-before.median[k]]));
+            const checks={
+              performance:delta.performance>=-2,
+              lcp:delta.lcp<=100,
+              tbt:delta.tbt<=20,
+              cls:delta.cls<=0.001,
+              accessibility:after.median.accessibility>=before.median.accessibility,
+              bestPractices:after.median.bestPractices>=before.median.bestPractices,
+              seo:after.median.seo>=before.median.seo,
+            };
+            if(!Object.values(checks).every(Boolean)) failed=true;
+            result[form]={before,after,delta,checks};
+          }
+          fs.writeFileSync('seasonal-h08-evidence/lighthouse-summary.json',JSON.stringify(result,null,2));
+          console.log('H08_LIGHTHOUSE '+JSON.stringify(result));
+          if(failed) process.exit(1);
+          NODE
+
+      - name: Publish H08 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-theme-h08-evidence
+          path: seasonal-h08-evidence/
+          if-no-files-found: warn
+          retention-days: 14

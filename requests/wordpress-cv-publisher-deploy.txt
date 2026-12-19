@@ -1,0 +1,88 @@
+target_host=admin.esc.vn
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=c39660ae568f87de7beed6e0a5a1bcb3e2cffc1b
+scope=wp-content/mu-plugins/esc-cv-publish.php only
+qa_run=38981001021 PASS
+allowed_protocol=FTPS explicit TLS only for end users
+
+reason=2026-10-17 better FTPS validation errors for ESC CV Studio publish failure
+scope=wp-content/mu-plugins/esc-cv-publish.php only
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=884811d3a079591874be7f079537b4e0ad558786
+
+reason=Recover admin.esc.vn fatal caused by previous *.php backup in mu-plugins; deploy using .tmp/.bak and delete only failed-run 39001637220 backup.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=884811d3a079591874be7f079537b4e0ad558786
+
+reason=2026-10-17 fix ESC CV publisher HTML validator false-positive: content= is safe, onerror/onclick are not. Browser mocked QA #39002610736 identified false positive; PHP regression now checks meta content attribute.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=95ee25f88a153506f40c8b8d34084007ac1c58b4
+
+reason=2026-10-17 differentiate FTPS TLS cert, TLS mode, credentials, DNS, passive data, directory and rename errors without exposing secrets. Regression assertions included.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=5fc19420232d0bb4dd3abeb2054a7049e9e9c311
+
+reason=2026-10-17 fix ESC CV FTPS HTTP 429 after repeated TLS troubleshooting: count only valid outbound FTPS attempts, fixed 1-hour window, safe 12-per-hour IP limit, report remaining wait. Legacy pre-validation counters replaced, TLS certificate checks unchanged. Regression includes quota reset/blocked state.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=bd6a432f3671aad5fc7586abb4a4874c7d631a2d
+
+reason=2026-10-17 deploy opt-in trust-on-first-use FTPS certificate preflight helper with one-time confirmation and pinned per-request CA (no disabled peer verification); secure helper .inc deployed before PHP activation. Endpoint certificate probe read-only, no password; PHP unit/regression required.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=5517c52c32ca1283b6323608e96ee37a2647e339
+
+reason=2026-10-17 CV FTPS FileZilla parity phase 1: extract ONLY 227 PASV or 229 EPSV passive port from cURL FTP server response; after FTPS curl7 from real ESC self-host probe same DNS-pinned public IP port for 3s, display precise firewall and advertised-IP mismatch diagnostics; no credentials/transcript logs; peer verification, fingerprint pinning and SSRF guard unchanged. Run PHP lint/regression then deploy WordPress MU publisher.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=41992171b9c04e746ebab7b9fb8da1d654203775
+
+reason=2026-10-17 strictly allowlisted temporary, anonymous-credential-free TCP egress comparison from WordPress PHP runtime to wphosting.io.vn:21/35704 and www.cloudflare.com:8443/443. Signed session and rate limit. No passwords, no FTP login, no uploads, no arbitrary host/port input. Compare with successful Github runner external 35704 test #39011027914. Roll back/remove diagnostic endpoint after testing.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=9ba7557ebbc7dfdc2fd9c24c7a1f0453fa452a0c
+
+reason=2026-10-17 remove temporary limited WordPress TCP egress probe after evidence collected (#39011298750): ESC PHP refused target TCP 35704 and Cloudflare 8443 (socket errno111), github runner opens both. Restore hardened existing FTPS publisher exactly to source commit 41992171b9c04e746ebab7b9fb8da1d654203775; all normal FTPS/cert functionality unchanged. Await ESC hosting egress firewall adjustment.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=28350a542172f49249e155ddb42c65f499bf1269
+
+reason=2026-10-17 ESC CV Studio WordPress gateway integration staged: user-confirmed successful Windows VPS FTPS EPSV upload, b0cb339 gateway HTTPS HMAC transport implemented but feature disabled by default; direct FTPS remains unchanged. Regression uses dummy key and mocked HTTP without credentials or real host upload. New constants to enable only after Cloudflare 5080 /health verification and matching HMAC set in wp-config. No ASTRO edits or secrets in repo.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=b0cb33957c34056fe46532baa21b2e77d8f47096
+
+reason=2026-10-17 read-only live check after user saved admin.esc.vn wp-config.php: add signed Gateway HMAC handshake to verify Windows VPS and WP agree without FTP credentials or CV upload, report sanitized gateway_enabled/hmac_configured/hmac_verified; rate-limited 5/hour. No actual FTPS transfer. Existing upload remains unchanged.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=f7e211537e556a5891cb7d43cb59aa93dfea7cc6
+
+reason=2026-10-17 allow optional CV blank slug with explicit homepage index.html confirmation in WordPress and signed Windows FTPS Gateway request, strict boolean root_confirmed, backend mock regression. Old nested folder CV flow unaffected. Windows Gateway exe update staged separately and required before actual root upload. No real FTP test or secrets.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=0c1188d06b53b9d5226c1b3d2e0324f033ef6b30
+
+reason=2026-10-19 deploy 4MB PDF publishing through signed upgraded Windows FTPS Gateway. VPS gateway.exe health verified by owner after installer. Preserve pinned TLS SHA-256, HMAC, original HTML path, stage cv.pdf before server-owned index.html. PHP regression must PASS; no actual customer FTPS transfer.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=6363dc8d3cb39424740f416d7867ed00d2da850c
+
+reason=2026-10-19 fix 2 scrollbars in public PDF iframe. The generated index.html formerly sized the iframe to 100dvh and placed a normal-flow fallback underneath; fix locks outer overflow, keeps native PDF viewer scroll, fixes download link position. PDF bytes, FTPS, Gateway HMAC and certificate policy are unchanged. Publisher PHP regression verifies viewport shell. Does not modify already published customer-host static index.html; those must be republished intentionally.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=ebf6aa34404c3934d5bbd06ff55775d4a1e09055
+
+reason=2026-10-19 user confirmed successful real FTPS PDF upload but published CV page shows duplicate scrolling and unwanted "Xem hoặc tải CV dạng PDF" footer. Remove footer markup entirely and keep one fixed PDF iframe with overflow-hidden outer body. WordPress generates future static index.html only; DO NOT touch any customer FTPS files or credentials. New regression asserts exactly one iframe, no footer, no outer scrollbar.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=54c23175a577fb49e01f9f3816c0e34009678aab
+
+reason=2026-10-19 ESC CV Studio multi-format publisher: validate and publish one true PNG, JPG/JPEG or WebP image <=4MiB, generate responsive index.html without nested scroll/footer; support PDF and HTML as before. Signed Gateway routes image_base64 and image_mime, pins FTPS cert and HMAC unchanged. PHP regression includes PNG JPEG WEBP sample images. NOTE: New Windows combined Gateway installer must be installed by owner BEFORE live image publishing; this workflow never publishes files to any customer FTPS host.
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=9d7432f2cef632851e9133ef1abd23b3e5fc6ce5

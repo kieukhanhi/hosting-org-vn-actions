@@ -1,0 +1,69 @@
+name: ESC Microsoft Licenses Stage 2 Source Capture (Read-only)
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/microsoft-licenses-stage2-source.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture both published WordPress page HTML and source FAQ
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,sys,json,hashlib,re
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location("esc_wp_read","scripts/wordpress-home-en-sync.py")
+          sync=importlib.util.module_from_spec(spec)
+          sys.modules[spec.name]=sync
+          spec.loader.exec_module(sync)
+          wp=sync.WordPress()
+          wp.login()
+          out=Path("artifacts/microsoft-licenses-stage2-source")
+          out.mkdir(parents=True,exist_ok=True)
+          manifest={"read_only":True,"pages":{},"faq":{}}
+          for locale,page_id,slug in (("vi",47204,"ban-quyen-microsoft"),("en",47206,"microsoft-licenses")):
+              page=wp.private_page(page_id)
+              public=wp.public_page(page_id)
+              assert page.get("slug")==slug and page.get("status")=="publish"
+              assert public.get("slug")==slug and public.get("status")=="publish"
+              acf=page.get("acf") or {}
+              code=acf.get("product_lang") or ""
+              code=code.get("value") if isinstance(code,dict) else code
+              assert code==locale,(locale,code)
+              raw=page["content"]["raw"]
+              # Only the public page body is preserved; no auth/session metadata.
+              assert all(marker not in raw for marker in ("-----BEGIN PRIVATE KEY-----","Authorization: Bearer","wp-admin/admin-ajax.php?action=rest-nonce"))
+              (out/f"{locale}-editor.html").write_text(raw,encoding="utf-8")
+              manifest["pages"][locale]={"id":page_id,"slug":slug,"status":"publish","lang":code,"modified_gmt":page.get("modified_gmt"),"body_sha256":hashlib.sha256(raw.encode()).hexdigest(),"body_chars":len(raw),"shortcodes":re.findall(r"\[table\s+id\s*=\s*[\"']?([A-Za-z0-9_-]+)",raw,re.I)}
+              print("SOURCE_PAGE "+locale+" "+json.dumps(manifest["pages"][locale]))
+          table=wp.table("banquyenmicrosoft_00")
+          assert table and table.get("success") and str(table["id"])=="banquyenmicrosoft_00"
+          assert len(table.get("items") or [])==5
+          faq={"id":"banquyenmicrosoft_00","title":table.get("title"),"fields":table.get("fields"),"items":[{"question":str(x["question"]),"answer":str(x["answer"])} for x in table["items"]]}
+          (out/"vi-faq.json").write_text(json.dumps(faq,ensure_ascii=False,indent=2),encoding="utf-8")
+          manifest["faq"]={"id":faq["id"],"count":len(faq["items"]),"sha256":hashlib.sha256(json.dumps(faq,ensure_ascii=False,sort_keys=True).encode()).hexdigest()}
+          (out/"source-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+          print("SOURCE_CAPTURE_OK pages=2 faq=5 NO_CMS_WRITES")
+          PY
+      - name: Upload source content for reviewed English translation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc-microsoft-licenses-stage2-source
+          path: artifacts/microsoft-licenses-stage2-source/
+          retention-days: 7
+          if-no-files-found: error

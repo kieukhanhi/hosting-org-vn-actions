@@ -1,0 +1,149 @@
+name: Seasonal theme source QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-theme-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: bf637035a2b44ff15a4a6c504d23559b5ba56290
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0 vitest@3.1.4 @astrojs/compiler@2.12.2
+      - name: Run unit tests without a production build
+        shell: bash
+        run: |
+          printf 'export default {test:{environment:"node"}};\n' > vitest.seasonal.config.mjs
+          npx --no-install vitest run --config vitest.seasonal.config.mjs source/src/lib/seasonal/seasonalThemeEngine.test.mjs source/src/lib/seasonal/christmasEffects.test.mjs source/src/lib/seasonal/seasonalThemeTable.test.mjs source/src/lib/seasonal/seasonalPreviewDraft.test.mjs
+      - name: Compile changed components and verify Chromium fixture
+        shell: bash
+        run: |
+          cat > seasonal-source-qa.mjs <<'SEASONAL_QA'
+          import assert from 'node:assert/strict';
+          import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
+          import {gzipSync} from 'node:zlib';
+          import {chromium} from 'playwright';
+          import {transform} from '@astrojs/compiler';
+          import {SEASONAL_KEYS,readSeasonalTable,seasonalStateFromPages,previewSeasonalTable} from './source/src/lib/seasonal/seasonalThemeTable.mjs';
+          import {renderChristmasEffect} from './source/src/lib/seasonal/christmasEffects.mjs';
+          import {evaluateSeasonalTheme} from './source/src/lib/seasonal/seasonalThemeEngine.mjs';
+          const values=['1','false','christmas','manual','','','Asia/Ho_Chi_Minh','homepage','true','true','false','true','true','true','','','','false','true','8','5','false'];
+          const table={id:'seasonal_theme_00',meta:{api:''},items:SEASONAL_KEYS.map((key,i)=>({key,value:values[i]}))};
+          const pages=[{id:1,lang:'vi',key:'home',contents:[{type:'shortcode',shortcode:table.id,data:table}]}];
+          assert.ok(readSeasonalTable(table));const keys=['logo_hat','menu_background','pine_decoration','frosted_background'];
+          const result={scope:'isolated renderer fixture, not actual site or authenticated Visual Builder',source:'bf637035a2b44ff15a4a6c504d23559b5ba56290',checks:[]};
+          mkdirSync('seasonal-qa',{recursive:true});
+          for(const path of ['src/astro/components/Seasonal/ChristmasEffect.astro','src/astro/tablepress/Seasonal_theme_00.astro','src/astro/components/Layout/Header.astro','src/astro/components/Layout/Layout.astro','src/astro/tablepress/Home_06.astro','src/astro/components/Promotion/SmartPromotionBanner.astro','src/astro/components/FooterSection.astro','src/astro/tablepress/Home_00.astro','src/astro/pages/HomePage.astro','src/astro/components/Promotion/HotPromotionGift.astro','src/pages/esc-builder/preview/[pageId].astro']){
+           const source=readFileSync('source/'+path,'utf8');const out=await transform(source,{filename:path});
+           assert.equal(out.diagnostics.filter(d=>d.severity===1).length,0,'Astro compile diagnostics: '+path);result.checks.push('COMPILE '+path);
+          }
+          const desktop=previewSeasonalTable(table,true,false),mobile=previewSeasonalTable(table,true,true);
+          const inactive=seasonalStateFromPages(pages,{isHomepage:true});
+          const all=keys.map(k=>renderChristmasEffect(k,desktop)).join('');
+          assert.equal(keys.map(k=>renderChristmasEffect(k,inactive)).join(''),'');
+          result.rawBytes=Buffer.byteLength(all);result.gzipBytes=gzipSync(all).length;
+          const browser=await chromium.launch({headless:true});
+          try{
+           for(const [name,w,reduced,state] of [['desktop',1440,'no-preference',desktop],['mobile',390,'no-preference',mobile],['reduced',1440,'reduce',desktop]]){
+            const context=await browser.newContext({viewport:{width:w,height:800},reducedMotion:reduced});const p=await context.newPage();
+            const markup=s=>'<html><body style="margin:0"><header id="main-header" style="position:relative;height:80px;display:flex;align-items:center"><a id="logo" href="#home" style="position:relative;display:block;width:100px;height:53px">ESC'+renderChristmasEffect('logo_hat',s)+'</a>'+renderChristmasEffect('christmas_lights',s)+'</header><section id="hero" style="position:relative;height:340px;overflow:hidden;background:#eef4fa">'+renderChristmasEffect('pine_decoration',s)+renderChristmasEffect('snowfall',s)+'<button id="search" style="position:relative;margin:100px 30px">Tra cuu</button></section><button id="gift" style="position:fixed;bottom:10px;right:10px;width:56px;height:56px">Gift'+renderChristmasEffect('promotion_gift',s)+'</button></body></html>';
+            await p.setContent(markup(inactive));const bounds=await p.locator('#main-header,#hero,#search,#gift').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));
+            let requests=0;p.on('request',()=>requests++);await p.setContent(markup(state));
+            const after=await p.locator('#main-header,#hero,#search,#gift').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));assert.deepEqual(after,bounds);
+            assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+            assert.equal(await p.locator('button').count(),2);
+            assert.equal(await p.locator('.esc-xmas-hat').count(),1);
+            const hat=await p.locator('.esc-xmas-hat').evaluate(e=>({width:parseFloat(getComputedStyle(e).width),top:parseFloat(getComputedStyle(e).top),left:parseFloat(getComputedStyle(e).left)}));
+            assert.deepEqual(hat,{width:name==='mobile'?30:36,top:-10,left:20});
+            await p.locator('#search').click();await p.locator('#gift').click();await p.locator('#logo').click();
+            const snow=p.locator('.esc-xmas-snow');
+            assert.equal(await snow.count(),0);assert.equal(await p.locator('.esc-xmas-lights,.esc-xmas-gift').count(),0);
+            assert.equal(requests,0);await p.screenshot({path:'seasonal-qa/'+name+'.png'});result.checks.push(name+' fixture PASS');await context.close();
+           }
+           for(const width of [1440,390]){
+            const p=await browser.newPage({viewport:{width,height:800}});
+            const css='<style>#main-header{position:sticky;top:0;height:80px;border-bottom:1px solid #ccc}.shadow-lg{box-shadow:0 10px 15px rgba(0,0,0,.2)}</style>';
+            const on={...desktop,effects:{...desktop.effects,menu_background:true}};
+            const off={...on,effects:{...on.effects,menu_background:false}};
+            const fixture=s=>css+'<header id="main-header">Menu'+renderChristmasEffect('menu_background',s)+'</header><main style="height:2000px">Content</main>';
+            const read=()=>p.locator('#main-header').evaluate(e=>({shadow:getComputedStyle(e).boxShadow,border:getComputedStyle(e).borderBottomColor,borderWidth:getComputedStyle(e).borderBottomWidth,height:e.getBoundingClientRect().height}));
+            await p.setContent(fixture(off));const normal=await read();
+            await p.locator('#main-header').evaluate(e=>e.classList.add('shadow-lg'));const normalScrolled=await read();
+            assert.notEqual(normalScrolled.shadow,'none');
+            for(const s of [on,{...on,assets:{...on.assets,menu_background_url:'https://admin.esc.vn/wp-content/uploads/2026/12/custom-menu.webp'}}]){
+             await p.route('https://admin.esc.vn/**',r=>r.abort());
+             await p.setContent(fixture(s));const seasonal=await read();
+             assert.deepEqual(seasonal,{shadow:'none',border:'rgb(226, 232, 240)',borderWidth:'1px',height:normal.height});
+             await p.evaluate(()=>{window.scrollTo(0,300);document.getElementById('main-header').classList.add('shadow-lg')});
+             const scrolled=await read();assert.equal(scrolled.shadow,'rgba(15, 23, 42, 0.08) 0px 1px 3px 0px');assert.equal(scrolled.height,normal.height);
+             await p.locator('#main-header').evaluate(e=>e.classList.remove('shadow-lg'));assert.deepEqual(await read(),seasonal);
+            }
+            await p.setContent(fixture(off));assert.deepEqual(await read(),normal);
+            await p.locator('#main-header').evaluate(e=>e.classList.add('shadow-lg'));assert.deepEqual(await read(),normalScrolled);
+            result.checks.push('menu shadow on/off/custom and scroll '+width+' PASS');await p.close();
+           }
+           for(const width of [1440,390]){
+            const p=await browser.newPage({viewport:{width,height:800}});
+            const on={...desktop,effects:{...desktop.effects,menu_background:true}};
+            const fixture='<style>body{margin:0}#main-header{position:sticky;top:0}#header-container{height:96px;display:flex;align-items:center;justify-content:space-between;position:relative}#main-header.shadow-lg #header-container{height:80px}#desktop-menu,#desktop-menu>div{display:flex;align-items:center;height:100%}.mega-trigger{display:flex;align-items:center;padding:16px 0;line-height:24px}.mega-panel{position:absolute;top:80%;left:0;width:100%;height:120px;visibility:hidden}.mega-panel.open{visibility:visible}@media(max-width:700px){#desktop-menu{display:none} }@media(min-width:701px){#mobile{display:none}}</style><header id="main-header"><div id="header-container"><a id="logo">Logo</a><nav id="desktop-menu"><div><a class="mega-trigger" id="trigger"><span id="label">Hosting</span></a><div class="mega-panel" id="panel"><button id="close">Close</button></div></div></nav><button id="mobile">Mobile</button><button id="cart">Cart</button></div></header><main style="height:1800px">Content</main>';
+            await p.setContent(fixture);
+            const read=()=>p.locator('#header-container,#logo,#trigger,#label,#panel,#mobile,#cart').evaluateAll(es=>Object.fromEntries(es.map(e=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return [e.id,{x:r.x,y:r.y,w:r.width,h:r.height,padTop:c.paddingTop,padBottom:c.paddingBottom}]})));
+            const apply=async()=>p.addStyleTag({content:renderChristmasEffect('menu_background',on).match(/<style>([\s\S]+)<\/style>/)[1]});
+            for(const scrolled of [false,true]){
+              await p.evaluate(s=>{document.querySelector('#main-header').classList.toggle('shadow-lg',s);window.scrollTo(0,s?300:0)},scrolled);
+              const before=await read();const style=await apply();const after=await read();
+              for(const id of ['header-container','logo','panel','mobile','cart'])assert.deepEqual(after[id],before[id],id);
+              if(width>700){assert.equal(after.label.y-before.label.y,scrolled?8:12);assert.equal(after.trigger.y,before.trigger.y);assert.equal(after.trigger.h,before.trigger.h);assert.equal(parseFloat(after.trigger.padTop)+parseFloat(after.trigger.padBottom),32);}
+              await style.evaluate(e=>e.remove());assert.deepEqual(await read(),before,'original menu restored');
+            }
+            result.checks.push('seasonal desktop label offset and exact restoration '+width+' PASS');await p.close();
+           }
+           const raw=readSeasonalTable(table).raw;
+           const seasonal=(scope,isHomepage,enabled=true)=>evaluateSeasonalTheme({...raw,enabled:true,activation_mode:'manual',display_scope:scope,effects:{...raw.effects,frosted_background:enabled}},{isHomepage,isMobile:false,prefersReducedMotion:false});
+           for(const width of [1440,390]) for(const isHomepage of [true,false]){
+            const p=await browser.newPage({viewport:{width,height:800}});
+            const original='<style>section{min-height:100px}.bg-white{background-color:#fff}.bg-surface-container-low{background-color:#eee}.bg-gray-50{background-color:#fafafa}[class~="bg-gray-50/50"]{background-color:rgba(249,250,251,.5)}.bg-primary{background:#064481}.bg-gradient-to-r{background-image:linear-gradient(red,blue)}.blob{position:absolute;width:30px;height:30px}</style><div data-esc-seasonal-layout><header id="main-header" class="bg-white">Header</header><main id="main-content" '+(isHomepage?'data-esc-home-background':'class="bg-gray-50"')+'><section id="neutral" class="bg-white"><button id="search">Search</button><div id="card" class="bg-white rounded-xl">Card</div></section><section id="new" class="bg-surface-container-low">New section</section><div data-tablepress-preview="demo"><section id="wrapped" class="bg-white">Wrapped</section></div><section id="banner" data-esc-frosted-surface="neutral" class="bg-white">Banner<div id="banner-image" style="background-image:linear-gradient(red,blue)">Image</div></section><section><div class="article-content"><div><div id="editor" style="color: #1a202c; background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%); padding: 60px 0;"><div id="editor-card" style="background: #ffffff; border-radius: 16px; padding: 20px;">Card</div></div><div id="editor-custom" style="background: linear-gradient(135deg, #123456 0%, #abcabc 100%);">Custom</div></div></div></section><section><div class="article-content"><span><section class="esc-title-section"><section id="domain" class="py-12 bg-gray-50/50"><form id="domain-form" class="bg-white rounded-xl"><input id="domain-input" value="example.vn"><button type="button">Check</button></form><div id="domain-card" class="bg-white rounded-xl">Price</div><details id="faq" class="bg-white rounded-xl"><summary>FAQ</summary><div id="answer" class="bg-gray-50/50">Answer</div></details><section id="nested" class="bg-gray-50/50">Inner content</section></section></section></span></div></section><section id="brand" class="bg-primary">Brand</section><section id="special" class="bg-white bg-gradient-to-r">Gradient</section><section id="inline" class="bg-white" style="background-image:linear-gradient(red,blue)">Custom</section><section id="sticky" class="bg-white sticky">Sticky</section><section id="contact" data-esc-frosted-preserve class="bg-white">Contact</section>'+(isHomepage?'<section id="hero" data-esc-frosted-surface="hero" style="background-color:#f7f9fb;background-image:linear-gradient(#fff,#ccc)"><div class="blob md:animate-blob"></div>Hero</section>':'')+'</main><footer id="footer" class="bg-white">Footer</footer></div>';
+            await p.setContent(original);
+            const targets='#main-content,#neutral,#new,#wrapped,#banner,#card,#brand,#special,#inline,#sticky,#contact,#footer,#main-header,#banner-image,#editor,#editor-card,#editor-custom,#domain,#domain-form,#domain-input,#domain-card,#faq,#answer,#nested'+(isHomepage?',#hero':'');
+            const read=()=>p.locator(targets).evaluateAll(es=>Object.fromEntries(es.map(e=>{const c=getComputedStyle(e);return [e.id,{color:c.backgroundColor,image:c.backgroundImage,bounds:e.getBoundingClientRect().toJSON(),font:c.fontSize,text:c.color}]})));
+            const normal=await read();
+            let requests=0;p.on('request',()=>requests++);
+            const set=async state=>{await p.locator('[data-esc-seasonal-layout]').evaluate((e,markup)=>{e.querySelector('#frost-test')?.remove();const host=document.createElement('span');host.id='frost-test';host.style.display='contents';host.innerHTML=markup;e.appendChild(host)},renderChristmasEffect('frosted_background',state))};
+            await set(seasonal('homepage',isHomepage));
+            if(!isHomepage)assert.deepEqual(await read(),normal,'homepage scope leaks');
+            await set(seasonal('sitewide',isHomepage));
+            const on=await read();
+            assert.ok(on['main-content'].image.includes('data:image/svg+xml'),'one canvas');for(const id of ['neutral','new','wrapped','banner','editor','domain',...(isHomepage?['hero']:[])]){assert.equal(on[id].image,'none',id+' no repeated tile');assert.equal(on[id].color,'rgba(0, 0, 0, 0)',id+' reveals canvas')}
+            for(const id of ['card','brand','special','inline','sticky','contact','footer','main-header','banner-image','editor-card','editor-custom','domain-form','domain-input','domain-card','faq','answer','nested'])assert.deepEqual(on[id],normal[id],id+' must stay unchanged');
+            for(const id of Object.keys(normal)){assert.deepEqual(on[id].bounds,normal[id].bounds,id);assert.equal(on[id].font,normal[id].font);assert.equal(on[id].text,normal[id].text)}
+            await p.locator('#search').click();
+            assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+            assert.equal(requests,0);
+            await p.screenshot({path:'seasonal-qa/frosted-'+(isHomepage?'home':'interior')+'-'+width+'.png',fullPage:true});
+            await set(seasonal('sitewide',isHomepage,false));assert.deepEqual(await read(),normal,'off restores original');
+            await set(evaluateSeasonalTheme({...raw,enabled:false},{isHomepage}));assert.deepEqual(await read(),normal,'emergency off');
+            result.checks.push('global frost scope, special surface protection, exact restoration '+width+' home='+isHomepage+' PASS');await p.close();
+           }
+          }finally{await browser.close();}
+          writeFileSync('seasonal-qa/result.json',JSON.stringify(result,null,2));console.log('SEASONAL_SOURCE_QA '+JSON.stringify(result));
+          SEASONAL_QA
+          node --check seasonal-source-qa.mjs
+          node seasonal-source-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-source-qa
+          path: seasonal-qa/
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,329 @@
+name: Seasonal Theme H07 QA and Performance Regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-theme-h07-qa.yml'
+      - '.github/scripts/seasonal-theme-h07-qa.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-seasonal-theme-h07
+  cancel-in-progress: false
+
+jobs:
+  h07:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 50
+    env:
+      ASTRO_SHA: 8a5cb5f5fb46bac7765a19f23ec53299936fa924
+      PRE_SEASONAL_SHA: 1d65cf422fcc07ee79355c43a56b435c0025ff46
+      PHP_SHA: fb4cf4ed85aa6a4267e055ae994f53479e3432e4
+
+    steps:
+      - name: Checkout Actions QA harness
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout current Astro twice
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: ${{ env.ASTRO_SHA }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: active
+          fetch-depth: 30
+          persist-credentials: false
+
+      - name: Checkout baseline Astro
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: ${{ env.ASTRO_SHA }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: baseline
+          fetch-depth: 30
+          persist-credentials: false
+
+      - name: Checkout current PHP
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: ${{ env.PHP_SHA }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+
+      - name: Install QA tools
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0 vitest@3.1.4 lighthouse@12.8.2
+
+      - name: Verify immutable source and construct pre-seasonal baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C active rev-parse HEAD)" = "$ASTRO_SHA"
+          test "$(git -C baseline rev-parse HEAD)" = "$ASTRO_SHA"
+          test "$(git -C php rev-parse HEAD)" = "$PHP_SHA"
+          git -C baseline cat-file -e "$PRE_SEASONAL_SHA^{commit}"
+          git -C baseline checkout "$PRE_SEASONAL_SHA" --             src/astro/components/Layout/Header.astro             src/astro/tablepress/Home_00.astro             src/astro/components/Promotion/HotPromotionGift.astro
+          changed="$(git -C baseline diff HEAD --name-only)"
+          expected="$(printf '%s\n'             src/astro/components/Layout/Header.astro             src/astro/components/Promotion/HotPromotionGift.astro             src/astro/tablepress/Home_00.astro | sort)"
+          test "$(printf '%s\n' "$changed" | sort)" = "$expected"
+          echo "Baseline removes only the three public seasonal integration points."
+
+      - name: H07 source and scheduler regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'export default {test:{environment:"node"}};\n' > vitest.h07.config.mjs
+          npx --no-install vitest run --config vitest.h07.config.mjs             active/src/lib/seasonal/seasonalThemeEngine.test.mjs             active/src/lib/seasonal/christmasEffects.test.mjs             active/src/lib/seasonal/seasonalThemeTable.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          scheduler=Path('php/wp-content/plugins/esc-visual-builder/includes/seasonal-scheduler.php').read_text()
+          direct=Path('php/wp-content/mu-plugins/esc-buildhub-direct.php').read_text()
+          for required in ('wp_schedule_single_event','esc_direct_enqueue_system_build','emergency_off','missed_transition','fingerprint'):
+              assert required in scheduler, required
+          assert "do_action('esc_direct_build_finished'" in direct
+          runtime='\n'.join(Path(p).read_text() for p in [
+              'active/src/lib/seasonal/seasonalThemeEngine.mjs',
+              'active/src/lib/seasonal/seasonalThemeTable.mjs',
+              'active/src/lib/seasonal/christmasEffects.mjs',
+              'active/src/astro/components/Seasonal/ChristmasEffect.astro',
+          ])
+          for forbidden in ('setInterval(', 'setTimeout(', 'fetch('):
+              assert forbidden not in runtime, forbidden
+          print('QA01/Q11/Q12/Q13/Q14 source and scheduler regression PASS')
+          PY
+
+      - name: Install frozen Astro dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd baseline && pnpm install --frozen-lockfile --prefer-offline)
+          (cd active && pnpm install --frozen-lockfile --prefer-offline)
+
+      - name: Create private build environments
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          set -euo pipefail
+          test -n "$ENV_FILE"
+          umask 077
+          printf '%s\n' "$ENV_FILE" > baseline/.env
+          printf '%s\n' "$ENV_FILE" > active/.env
+
+      - name: Build pre-seasonal baseline from live WordPress data
+        shell: bash
+        working-directory: baseline
+        timeout-minutes: 18
+        env:
+          cacheAll: 'false'
+          cachePage: 'false'
+          cacheProduct: 'false'
+          cacheTablePress: 'false'
+          cacheRedirect: 'false'
+          cacheMenu: 'false'
+        run: |
+          set -euo pipefail
+          pnpm run build-git
+          test -s dist/client/index.html
+          test -s .cache/data.json
+          sha256sum .cache/data.json | tee ../seasonal-h07-baseline-data.sha256
+
+      - name: Create active seasonal snapshot from the exact same CMS cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf active/.cache
+          cp -a baseline/.cache active/.cache
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='active/.cache/data.json';
+          const data=JSON.parse(fs.readFileSync(path,'utf8'));
+          let blocks=0;
+          for(const page of Array.isArray(data.pages)?data.pages:[]){
+            for(const block of Array.isArray(page?.contents)?page.contents:[]){
+              if(block?.type!=='shortcode'||block?.shortcode!=='seasonal_theme_00'||!Array.isArray(block?.data?.items)) continue;
+              const values=new Map([
+                ['enabled','true'],
+                ['active_theme','christmas'],
+                ['activation_mode','manual'],
+                ['effects.logo_hat','true'],
+                ['effects.christmas_lights','true'],
+                ['effects.pine_decoration','true'],
+                ['effects.snowfall','true'],
+                ['effects.promotion_gift','true'],
+                ['performance.max_particles','8'],
+                ['performance.animation_duration','5'],
+              ]);
+              for(const item of block.data.items){
+                if(values.has(item?.key)) item.value=values.get(item.key);
+              }
+              blocks++;
+            }
+          }
+          if(blocks<1) throw new Error('seasonal_theme_00 not found in build cache');
+          fs.writeFileSync(path,JSON.stringify(data));
+          console.log('Local-only active seasonal blocks:',blocks);
+          NODE
+
+      - name: Build active seasonal candidate from shared CMS snapshot
+        shell: bash
+        working-directory: active
+        timeout-minutes: 18
+        env:
+          cacheAll: 'true'
+          cachePage: 'true'
+          cacheProduct: 'true'
+          cacheTablePress: 'true'
+          cacheRedirect: 'true'
+          cacheMenu: 'true'
+        run: |
+          set -euo pipefail
+          pnpm run build-git
+          test -s dist/client/index.html
+          grep -q 'esc-xmas-hat' dist/client/index.html
+          grep -q 'esc-xmas-lights' dist/client/index.html
+          grep -q 'esc-xmas-pine' dist/client/index.html
+          grep -q 'esc-xmas-snow' dist/client/index.html
+          grep -q 'esc-xmas-gift' dist/client/index.html
+
+      - name: Enforce seasonal resource budgets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {gzipSync} from 'node:zlib';
+          import {renderChristmasEffect} from './active/src/lib/seasonal/christmasEffects.mjs';
+          const state={
+            active:true,theme:'christmas',
+            effects:{logo_hat:true,christmas_lights:true,pine_decoration:true,snowfall:true,promotion_gift:true},
+            animation:{allowed:true,maxParticles:8,durationSeconds:5}
+          };
+          const effects=['logo_hat','christmas_lights','pine_decoration','snowfall','promotion_gift'];
+          const markup=effects.map(x=>renderChristmasEffect(x,state)).join('');
+          const styles=[...markup.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(x=>x[1]);
+          const css=[...new Set(styles)].join('');
+          const cssGzip=gzipSync(css).length;
+          const markupGzip=gzipSync(markup).length;
+          const before=gzipSync(fs.readFileSync('baseline/dist/client/index.html')).length;
+          const after=gzipSync(fs.readFileSync('active/dist/client/index.html')).length;
+          const htmlDelta=after-before;
+          const result={css_gzip_bytes:cssGzip,seasonal_markup_gzip_bytes:markupGzip,client_js_bytes:0,homepage_gzip_delta_bytes:htmlDelta};
+          fs.mkdirSync('seasonal-h07-evidence',{recursive:true});
+          fs.writeFileSync('seasonal-h07-evidence/budget.json',JSON.stringify(result,null,2));
+          if(cssGzip>3072) throw Error('Seasonal CSS gzip budget exceeded: '+cssGzip);
+          if(markupGzip>20480) throw Error('Seasonal total markup budget exceeded: '+markupGzip);
+          if(htmlDelta>20480) throw Error('Homepage gzip delta budget exceeded: '+htmlDelta);
+          console.log('H07_BUDGET '+JSON.stringify(result));
+          NODE
+
+      - name: Browser QA and Lighthouse 5x Desktop/Mobile
+        shell: bash
+        timeout-minutes: 22
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          H07_BASELINE_URL: http://127.0.0.1:4173/
+          H07_ACTIVE_URL: http://127.0.0.1:4174/
+        run: |
+          set -euo pipefail
+          mkdir -p seasonal-h07-evidence/lighthouse
+          python3 -m http.server 4173 --directory baseline/dist/client >seasonal-h07-evidence/baseline-server.log 2>&1 &
+          pid1=$!
+          python3 -m http.server 4174 --directory active/dist/client >seasonal-h07-evidence/active-server.log 2>&1 &
+          pid2=$!
+          cleanup(){ kill "$pid1" "$pid2" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in {1..30}; do
+            curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:4174/ >/dev/null && break
+            sleep 1
+          done
+
+          node .github/scripts/seasonal-theme-h07-qa.mjs
+
+          export CHROME_PATH="$(node -e "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())")"
+          run_lh(){
+            target="$1"; port="$2"; form="$3"
+            for n in 1 2 3 4 5; do
+              extra=()
+              if [ "$form" = desktop ]; then extra+=(--preset=desktop); fi
+              ./node_modules/.bin/lighthouse "http://127.0.0.1:$port/"                 --output=json                 --output-path="seasonal-h07-evidence/lighthouse/$target-$form-$n.json"                 --only-categories=performance,accessibility,best-practices,seo                 --quiet                 --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"                 "${extra[@]}"
+            done
+          }
+          run_lh baseline 4173 desktop
+          run_lh active 4174 desktop
+          run_lh baseline 4173 mobile
+          run_lh active 4174 mobile
+
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const dir='seasonal-h07-evidence/lighthouse';
+          const median=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
+          const read=(target,form)=>{
+            const rows=[];
+            for(let i=1;i<=5;i++){
+              const j=JSON.parse(fs.readFileSync(dir+'/'+target+'-'+form+'-'+i+'.json','utf8'));
+              const cat=n=>Number(j.categories[n]?.score)*100;
+              const audit=n=>Number(j.audits[n]?.numericValue);
+              rows.push({
+                performance:cat('performance'),
+                accessibility:cat('accessibility'),
+                bestPractices:cat('best-practices'),
+                seo:cat('seo'),
+                lcp:audit('largest-contentful-paint'),
+                tbt:audit('total-blocking-time'),
+                cls:audit('cumulative-layout-shift'),
+              });
+            }
+            const keys=Object.keys(rows[0]);
+            return {runs:rows,median:Object.fromEntries(keys.map(k=>[k,median(rows.map(x=>x[k]))]))};
+          };
+          const result={};
+          let failed=false;
+          for(const form of ['desktop','mobile']){
+            const before=read('baseline',form),after=read('active',form);
+            const delta=Object.fromEntries(Object.keys(before.median).map(k=>[k,after.median[k]-before.median[k]]));
+            const checks={
+              lcp:delta.lcp<=100,
+              tbt:delta.tbt<=20,
+              cls:delta.cls<=0.001,
+              accessibility:after.median.accessibility>=before.median.accessibility,
+              bestPractices:after.median.bestPractices>=before.median.bestPractices,
+              seo:after.median.seo>=before.median.seo,
+              performanceReviewBand:delta.performance>=-2,
+            };
+            if(!Object.values(checks).every(Boolean)) failed=true;
+            result[form]={before,after,delta,checks,performanceReviewRequired:delta.performance<0};
+          }
+          fs.writeFileSync('seasonal-h07-evidence/lighthouse-summary.json',JSON.stringify(result,null,2));
+          console.log('H07_LIGHTHOUSE '+JSON.stringify(result));
+          if(failed) process.exit(1);
+          NODE
+
+      - name: Publish H07 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-theme-h07-evidence
+          path: seasonal-h07-evidence/
+          if-no-files-found: warn
+          retention-days: 14

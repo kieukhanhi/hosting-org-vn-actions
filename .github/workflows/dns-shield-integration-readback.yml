@@ -1,0 +1,100 @@
+name: Inspect DNS Shield integration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-integration-readback.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read page and previous revisions only
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > dns-shield-integration-readback.mjs <<'DNS_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn';
+          const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+          assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD,'WordPress credentials unavailable');
+          assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST,'Wrong host');
+          const payload=null;
+          const dir='dns-shield-integration-readback-evidence';mkdirSync(dir,{recursive:true});
+          const evidence={scope:'READ ONLY: Page 55875 and revisions',changed:0,skipped_unchanged:0,temporary_created:0,cleanup_remaining:0,checks:{}};
+          const save=()=>writeFileSync(dir+'/result.json',JSON.stringify(evidence,null,2));
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage();
+          let id=55875;
+          try{
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);
+            await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            const loginText=await page.locator('#loginform').innerText();
+            const m=loginText.match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+            if(m){const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count(),'Unsupported login verification');await f.fill(String(m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]- +m[3]:+m[1]* +m[3]));}
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);assert.ok(!page.url().includes('wp-login.php'),'WP login failed');
+           const nonce=await page.evaluate(async()=>{const r=await fetch('/wp-admin/admin-ajax.php?action=rest-nonce',{credentials:'same-origin',cache:'no-store'});return r.ok?(await r.text()).trim():'';});
+           assert.match(nonce,/^[a-f0-9]{10}$/,'REST nonce unavailable');
+           async function request(path,body){return page.evaluate(async({path,body,nonce})=>{const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':nonce,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json().catch(()=>null),pages:Number(r.headers.get('X-WP-TotalPages')||1)};},{path,body,nonce});}
+           const path='/wp-json/wp/v2/pages/55875?context=edit';
+           const read=async()=>{const r=await request(path);assert.equal(r.status,200,'Page read failed');return r.body;};
+           const p=await read();assert.equal(p.id,55875);assert.equal(p.slug,'dns-shield');
+           const rev=await request('/wp-json/wp/v2/pages/55875/revisions?context=edit&per_page=10');assert.equal(rev.status,200,'Revision inventory unavailable');
+           const raw=p.content.raw, expected='[table id=dnsshield_00 /]';
+           const marker=(s,n)=>s.split(n).length-1;
+           const summary=x=>{const s=x.content?.raw||'';return {id:x.id,modified:x.modified,len:s.length,shortcode:marker(s,expected),nativeBlock:marker(s,'data-table-id="dnsshield_00"'),oldCard:marker(s,'<article class="pricing">'),newCalc:marker(s,'data-dns-shield-unit-price'),oldCalc:marker(s,"$('.price').dataset.unitPrice"),form:marker(s,'id="registration-form"'),script:marker(s,'<script>'),title:x.title?.raw||'',status:x.status||''};};
+           const rs=rev.body.map(summary);const before=rev.body.find(x=>x.content?.raw?.includes('<article class="pricing">')&&!x.content.raw.includes(expected));assert.ok(before,'Previous source revision unavailable');
+           const orig=before.content.raw;
+           const oldCard=/<article class="pricing">[\s\S]*?<\/article>/;
+           const oldRead="const qty=$('#domain-count'),price=Number($('.price').dataset.unitPrice),money=n=>new Intl.NumberFormat('vi-VN').format(n)+'đ';";
+           const newRead="const qty=$('#domain-count'),card=$('[data-dns-shield-unit-price]'),price=Number(card?.dataset.dnsShieldUnitPrice),money=n=>new Intl.NumberFormat('vi-VN').format(n)+'đ';";
+           const oldSync="if(Number.isSafeInteger(price)&&price>0){$('.price').textContent=money(price).slice(0,-1);const sup=document.createElement('sup');sup.textContent='đ';$('.price').append(sup);$('.hero-price strong').textContent=money(price);}";
+           const newSync="if(Number.isSafeInteger(price)&&price>0){$('.hero-price strong').textContent=money(price);const regular=card.querySelector('[data-dns-shield-regular-price]'),heroRegular=$('.hero-price del.dns-original-price');if(heroRegular){heroRegular.hidden=!regular;if(regular)heroRegular.textContent=regular.textContent.trim()+' / tên miền / năm';}}";
+           const card=orig.match(oldCard);assert.ok(card);const fine=card[0].match(/<p class="price-fine">[\s\S]*?<\/p>/)[0];
+           const pre=orig.slice(0,card.index),post=orig.slice(card.index+card[0].length).replace(oldRead,newRead).replace(oldSync,newSync).replace('<div class="need-help">',fine+'<div class="need-help">');
+           const dom=await page.evaluate(({raw,pre,post})=>{
+             const parse=s=>new DOMParser().parseFromString(s,'text/html');
+             const cur=parse(raw);const wraps=cur.querySelectorAll('.tablepress-preview-wrap[data-table-id="dnsshield_00"]');
+             const nativeBlock=wraps.length===1?wraps[0].outerHTML:null;
+             const ideal=pre+'\n'+(nativeBlock||'[table id=dnsshield_00 /]')+'\n'+post;
+             const exp=parse(ideal);
+             const normalize=d=>{d.querySelectorAll('.tablepress-preview-wrap').forEach(el=>el.replaceWith('[table id=dnsshield_00 /]'));return d.body.innerHTML.replace(/>\s+</g,'><').replace(/\s*\[table id=dnsshield_00 \/\]\s*/g,'[table id=dnsshield_00 /]').trim();};
+             const A=normalize(cur),B=normalize(exp);
+             let pos=0;while(pos<Math.min(A.length,B.length)&&A[pos]===B[pos])pos++;
+             const mask=s=>s.replace(/[A-Za-z0-9_-]{15,100}/g,m=>m.length>25?'[long-token]':m);
+             return {nativeBlock:!!nativeBlock,nativeBlockCount:wraps.length,domEquivalent:A===B,firstDiffIndex:pos,actualLength:A.length,expectedLength:B.length,actualExcerpt:mask(A.slice(Math.max(0,pos-80),pos+130)),expectedExcerpt:mask(B.slice(Math.max(0,pos-80),pos+130)),tableInsidePrice:!!cur.querySelector('#bang-gia .tablepress-preview-wrap'),priceGrid:cur.querySelector('.price-area')?.children.length,scriptSame:cur.querySelector('script')?.textContent===exp.querySelector('script')?.textContent};
+           },{raw,pre,post});
+           let i=0;while(i<Math.min(pre.length,raw.length)&&pre[i]===raw[i])i++;
+           const checks={current:summary(p),revisions:rs,baseline:summary(before),preExact:raw.startsWith(pre),postExact:raw.endsWith(post),firstRawDiff:i,dom,acf:{key:p.acf.key,action:p.acf.action,cssLength:p.acf.cssmore?.length},seo:{title:p.yoast_head_json?.title,description:p.yoast_head_json?.description},renderedTable:!!p.content.rendered?.includes('dnsshield_00')};
+           evidence.checks=checks;evidence.status='READBACK_COMPLETE';save();console.log('DNS_READBACK '+JSON.stringify(evidence));
+          }catch(e){evidence.status='PARTIAL';evidence.error=String(e.message).slice(0,400);save();console.log('DNS_READBACK '+JSON.stringify(evidence));throw new Error(evidence.error);}
+          finally{await browser.close();}
+          DNS_SCRIPT
+          node --check dns-shield-integration-readback.mjs
+          node dns-shield-integration-readback.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-integration-readback-evidence
+          path: dns-shield-integration-readback-evidence/
+          retention-days: 7

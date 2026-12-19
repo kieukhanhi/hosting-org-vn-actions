@@ -1,0 +1,80 @@
+name: ESC VPS direct diagnose relay
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-vps-direct-diagnose-relay.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve diagnosis mode
+        id: mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="$(sed -n 's/^mode=//p' requests/esc-vps-direct-diagnose-relay.txt)"
+          case "$mode" in read-only|inspect-build) ;; *) echo 'Unsupported diagnosis mode'; exit 1;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Inspect private production run summaries (read only)
+        if: steps.mode.outputs.mode == 'inspect-build'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ.get("GH_TOKEN", "")
+          assert token, "SOURCE_REPO_PAT unavailable"
+          repo = "webnvnesc/vps-buildweb"
+          headers = {"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"ESC-read-only-incident-inspection"}
+          def get(path):
+              req = urllib.request.Request("https://api.github.com/repos/"+repo+path, headers=headers)
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response: return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError("Private production read-only GitHub API HTTP "+str(error.code)) from None
+          metadata = get("")
+          print("PRIVATE_REPO_READ_OK",metadata.get("full_name"))
+          runs = get("/actions/runs?per_page=50").get("workflow_runs",[])
+          recent = [run for run in runs if run.get("created_at","")>="2026-12-07T04:45:00Z"]
+          print("RECENT_RUNS",len(recent))
+          for run in recent[:12]:
+              print("VPS_RUN", json.dumps({key:run.get(key) for key in ["id","path","event","status","conclusion","created_at","html_url"]},ensure_ascii=False))
+              if run.get("status") != "completed" or run.get("conclusion") == "success": continue
+              jobs = get("/actions/runs/"+str(run["id"])+"/jobs?per_page=100").get("jobs",[])
+              for job in jobs:
+                  if job.get("conclusion") not in ("failure","timed_out","cancelled"): continue
+                  steps = [{"name":s.get("name"),"conclusion":s.get("conclusion")} for s in job.get("steps",[]) if s.get("conclusion") not in ("success","skipped")]
+                  print("FAILED_STAGE",json.dumps({"run_id":run["id"],"job":job.get("name"),"steps":steps},ensure_ascii=False))
+          if not recent: raise SystemExit("No relevant production run metadata accessible")
+          PY
+      - name: Dispatch existing read-only VPS diagnosis
+        if: steps.mode.outputs.mode == 'read-only'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo 'SOURCE_REPO_PAT missing'; exit 1; }
+          code=$(curl --silent --show-error --output /tmp/dispatch.out --write-out '%{http_code}' \
+            --max-time 20 --request POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            https://api.github.com/repos/webnvnesc/vps-buildweb/actions/workflows/esc-vps-direct-diagnose.yml/dispatches \
+            --data '{"ref":"main"}')
+          if [[ "$code" != "204" ]]; then
+            echo "::error::VPS diagnosis dispatch failed (HTTP $code)"
+            cat /tmp/dispatch.out
+            exit 1
+          fi
+          echo 'ESC_VPS_DIAGNOSE_DISPATCH=PASS'

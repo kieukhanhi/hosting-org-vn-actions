@@ -1,0 +1,153 @@
+name: Deploy ESC WebNext Audit PHP
+
+on:
+  push:
+    branches: [main]
+    paths: ['requests/wordpress-webnext-audit-deploy.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-webnext-audit-php
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+      - name: Parse source revision
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(sed -n 's/^source_sha=//p' control/requests/wordpress-webnext-audit-deploy.txt | tail -n 1 | tr -d '\r')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Checkout PHP source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Verify source revision and PHP syntax
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ steps.request.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          php -l wp-content/mu-plugins/esc-webnext-audit.php
+          php -l wp-content/mu-plugins/esc-webnext-categories.php
+          php -l wp-content/mu-plugins/esc-webnext-report.php
+          php -l wp-content/mu-plugins/esc-webnext-history.php
+          php -l wp-content/mu-plugins/esc-webnext-history-bridge.php
+          php tests/webnext-audit-smoke.php
+          node --check automation/webnext/provision.mjs
+      - name: Resolve WordPress FTP root
+        id: destination
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+        shell: bash
+        run: |
+          host="$(python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          url = os.environ['WP_ADMIN_URL']
+          host = urlparse(url if '://' in url else 'https://' + url).hostname
+          if not host:
+              raise SystemExit('Invalid WP_ADMIN_URL')
+          print(host)
+          PY
+          )"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "folder=/domains/$host/public_html/wp-content/mu-plugins" >> "$GITHUB_OUTPUT"
+      - name: Deploy MU plugin over FTP and verify bytes
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+          REMOTE_FOLDER: ${{ steps.destination.outputs.folder }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y >/dev/null
+          sudo apt-get install -y lftp >/dev/null
+          protocol="${FTP_PROTOCOL:-ftp}"
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$protocol://$FTP_SERVER" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 20
+          set ssl:verify-certificate no
+          set cmd:fail-exit no
+          mkdir -p "$REMOTE_FOLDER"
+          set cmd:fail-exit yes
+          put "source/wp-content/mu-plugins/esc-webnext-report.php" -o "$REMOTE_FOLDER/esc-webnext-report.php.pending"
+          get "$REMOTE_FOLDER/esc-webnext-report.php.pending" -o "/tmp/esc-webnext-report.pending.php"
+          mv "$REMOTE_FOLDER/esc-webnext-report.php.pending" "$REMOTE_FOLDER/esc-webnext-report.php"
+          get "$REMOTE_FOLDER/esc-webnext-report.php" -o "/tmp/esc-webnext-report.remote.php"
+          put "source/wp-content/mu-plugins/esc-webnext-categories.php" -o "$REMOTE_FOLDER/esc-webnext-categories.php.pending"
+          get "$REMOTE_FOLDER/esc-webnext-categories.php.pending" -o "/tmp/esc-webnext-categories.pending.php"
+          mv "$REMOTE_FOLDER/esc-webnext-categories.php.pending" "$REMOTE_FOLDER/esc-webnext-categories.php"
+          get "$REMOTE_FOLDER/esc-webnext-categories.php" -o "/tmp/esc-webnext-categories.remote.php"
+          put "source/wp-content/mu-plugins/esc-webnext-audit.php" -o "$REMOTE_FOLDER/esc-webnext-audit.php.pending"
+          get "$REMOTE_FOLDER/esc-webnext-audit.php.pending" -o "/tmp/esc-webnext-audit.pending.php"
+          mv "$REMOTE_FOLDER/esc-webnext-audit.php.pending" "$REMOTE_FOLDER/esc-webnext-audit.php"
+          get "$REMOTE_FOLDER/esc-webnext-audit.php" -o "/tmp/esc-webnext-audit.remote.php"
+          put "source/wp-content/mu-plugins/esc-webnext-history.php" -o "$REMOTE_FOLDER/esc-webnext-history.php.pending"
+          get "$REMOTE_FOLDER/esc-webnext-history.php.pending" -o "/tmp/esc-webnext-history.pending.php"
+          mv "$REMOTE_FOLDER/esc-webnext-history.php.pending" "$REMOTE_FOLDER/esc-webnext-history.php"
+          get "$REMOTE_FOLDER/esc-webnext-history.php" -o "/tmp/esc-webnext-history.remote.php"
+          put "source/wp-content/mu-plugins/esc-webnext-history-bridge.php" -o "$REMOTE_FOLDER/esc-webnext-history-bridge.php.pending"
+          get "$REMOTE_FOLDER/esc-webnext-history-bridge.php.pending" -o "/tmp/esc-webnext-history-bridge.pending.php"
+          mv "$REMOTE_FOLDER/esc-webnext-history-bridge.php.pending" "$REMOTE_FOLDER/esc-webnext-history-bridge.php"
+          get "$REMOTE_FOLDER/esc-webnext-history-bridge.php" -o "/tmp/esc-webnext-history-bridge.remote.php"
+          bye
+          LFTP
+          cmp source/wp-content/mu-plugins/esc-webnext-report.php /tmp/esc-webnext-report.pending.php
+          cmp source/wp-content/mu-plugins/esc-webnext-report.php /tmp/esc-webnext-report.remote.php
+          cmp source/wp-content/mu-plugins/esc-webnext-categories.php /tmp/esc-webnext-categories.pending.php
+          cmp source/wp-content/mu-plugins/esc-webnext-categories.php /tmp/esc-webnext-categories.remote.php
+          cmp source/wp-content/mu-plugins/esc-webnext-audit.php /tmp/esc-webnext-audit.pending.php
+          cmp source/wp-content/mu-plugins/esc-webnext-audit.php /tmp/esc-webnext-audit.remote.php
+          cmp source/wp-content/mu-plugins/esc-webnext-history.php /tmp/esc-webnext-history.pending.php
+          cmp source/wp-content/mu-plugins/esc-webnext-history.php /tmp/esc-webnext-history.remote.php
+          cmp source/wp-content/mu-plugins/esc-webnext-history-bridge.php /tmp/esc-webnext-history-bridge.pending.php
+          cmp source/wp-content/mu-plugins/esc-webnext-history-bridge.php /tmp/esc-webnext-history-bridge.remote.php
+      - name: Smoke test REST route registration
+        shell: bash
+        env:
+          WP_HOST: ${{ steps.destination.outputs.host }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            status="$(curl -sS -L -o /tmp/webnext-rest.json -w '%{http_code}' \
+              --connect-timeout 8 --max-time 20 \
+              "https://$WP_HOST/wp-json/esc-webnext/v1/audit/00000000000000000000000000000000?token=0000000000000000000000000000000000000000000000000000000000000000" || true)"
+            if [[ "$status" == "404" ]] && python3 - <<'PY'
+          import json
+          try:
+              with open('/tmp/webnext-rest.json',encoding='utf8') as stream:
+                  payload=json.load(stream)
+              assert payload.get('code') == 'audit_not_found', payload
+          except Exception:
+              raise SystemExit(1)
+          PY
+            then
+              echo "ESC WebNext Audit PHP REST route is active."
+              exit 0
+            fi
+            echo "Attempt $attempt HTTP $status; retrying..."
+            sleep 5
+          done
+          echo "::error::ESC WebNext Audit REST route did not pass smoke test."
+          exit 1

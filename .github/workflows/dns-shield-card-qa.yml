@@ -1,0 +1,141 @@
+name: Verify DNS Shield product card
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-card-qa.yml']
+permissions:
+  contents: read
+jobs:
+  card:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: 4f6baefbd199d89a0af64f8771b39b01af6450cf
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          path: source
+      - uses: pnpm/action-setup@v4
+        with: {version: 9}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Render actual card using real WordPress REST and source mapper
+        working-directory: source
+        shell: bash
+        run: |
+          mkdir -p .dns-qa/pages ../dns-shield-card-evidence
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          async function read(path){const r=await fetch('https://admin.esc.vn'+path,{signal:AbortSignal.timeout(30000)});assert.equal(r.status,200,path);return r.json();}
+          const [product,table]=await Promise.all([read('/wp-json/wp/v2/product/55892'),read('/wp-json/tablepress/v1/table/dnsshield_00')]);
+          assert.equal(product.id,55892);assert.equal(product.status,'publish');assert.equal(String(product.acf.member_product_id),'800100');assert.equal(Number(product.prices.price_register),499000);assert.equal(Number(product.prices.price_register_sale),199000);
+          assert.equal(table.id,'dnsshield_00');assert.equal(table.meta.api,'Product');assert.deepEqual(table.items.map(x=>String(x.key)),['55892']);
+          writeFileSync('.dns-qa/input.json',JSON.stringify({product,table}));
+          NODE
+          cat > .dns-qa/pages/'[mode].astro' <<'ASTRO'
+          ---
+          import assert from "node:assert/strict";
+          import Card from "../../src/astro/tablepress/Dnsshield_00.astro";
+          import { getData as getProducts } from "../../src/lib/wordpress/products/getData";
+          import { transformTableData } from "../../src/lib/wordpress/tablepress/getData";
+          import input from "../input.json";
+          import "../../src/styles/global.css";
+          export function getStaticPaths() {
+           return ["live","preview","no-sale","changed-price","missing","other-locale","invalid-source"].map(mode=>({params:{mode}}));
+          }
+          const mode=Astro.params.mode;
+          const product=structuredClone(input.product) as any;
+          const table=structuredClone(input.table) as any;
+          if(mode==="no-sale")product.prices.price_register_sale=0;
+          if(mode==="changed-price")product.prices.price_register_sale=250000;
+          if(mode==="missing")table.items[0].key="999999999";
+          const products=await getProducts([product],"https://admin.esc.vn",[],true);
+          const data=await transformTableData(table,"https://admin.esc.vn",{} as any,products,[],true,false,{});
+          if(mode==="live"){assert.equal(String(data.items[0].keyAPI),"55892");assert.equal(Number(data.items[0].price_original),499000);assert.equal(Number(data.items[0].price1),199000);}
+          if(mode==="invalid-source")data.meta.api="";
+          if(mode==="preview")(Astro.locals as any).escBuilderPreview=true;
+          ---
+          <!doctype html><html lang="vi"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body class="font-paragraph"><main class="esc-dns-shield"><style is:inline>.esc-dns-shield a{color:inherit;text-decoration:none}</style><Card data={data} page={{lang:mode==="other-locale"?"en":"vi"}}/></main></body></html>
+          ASTRO
+          cat > dns-card-qa.config.mjs <<'CONFIG'
+          import {defineConfig} from 'astro/config';
+          import react from '@astrojs/react';
+          import tailwind from '@astrojs/tailwind';
+          export default defineConfig({srcDir:'./.dns-qa',outDir:'./.dns-qa-dist',output:'static',integrations:[react(),tailwind()],vite:{resolve:{alias:{'@':new URL('./src',import.meta.url).pathname}}}});
+          CONFIG
+          pnpm exec astro build --config dns-card-qa.config.mjs
+      - name: Browser QA of isolated card
+        working-directory: source
+        shell: bash
+        run: |
+          npm install --prefix /tmp/dns-browser --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          ln -s /tmp/dns-browser/node_modules/playwright node_modules/playwright
+          cat > dns-card-qa.mjs <<'SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const dir='../dns-shield-card-evidence';mkdirSync(dir,{recursive:true});
+          const root='http://127.0.0.1:4321';
+          const browser=await chromium.launch({headless:true});
+          const results={scope:'Read-only REST and isolated Astro render; no production deploy or CMS write',checks:{}};
+          try{
+           const page=await browser.newPage({viewport:{width:1440,height:900}});
+           const errors=[];page.on('pageerror',e=>errors.push(e.message));
+           for(const mode of ['live','preview','no-sale','changed-price','missing','other-locale','invalid-source']){
+            const response=await page.goto(root+'/'+mode+'/',{waitUntil:'networkidle'});
+            assert.equal(response.status(),200);
+            const card=page.locator('[data-dns-shield-product-id]');
+            if(['missing','other-locale','invalid-source'].includes(mode)){
+             assert.equal(await card.count(),0);assert.equal(await page.locator('a[href*="dns_shield.php"]').count(),0);results.checks[mode]='PASS';continue;
+            }
+            assert.equal(await card.count(),1);assert.equal(await card.getAttribute('data-esc-builder-product-id'),'55892');
+            assert.equal(await page.locator('[data-esc-source-table]').getAttribute('data-esc-source-table'),'dnsshield_00');
+            assert.equal(await card.locator('h3').innerText(),'DNS SHIELD');
+            assert.equal(await card.locator('li').count(),6);
+            assert.equal(await card.locator('[data-dns-shield-image] img,[data-dns-shield-image] svg[role=img]').count(),1);
+            assert.equal(await card.locator('[data-dns-shield-image]').evaluate(e=>e.getBoundingClientRect().top > e.previousElementSibling.getBoundingClientRect().top),true);
+            assert.equal(await card.locator('a').evaluate(e=>getComputedStyle(e).color),'rgb(255, 255, 255)');
+            assert.match(await card.locator('li').nth(2).innerText(),/Hạn chế công khai IP gốc/);
+            const a=card.locator('a');assert.equal(await a.innerText(),'Đăng ký ngay');assert.equal(await a.getAttribute('href'),'https://member.esc.vn/member/dns_shield.php?zone=santenmien.ap.vn');
+            assert.equal(await card.locator('[data-esc-buy-now]').count(),0);
+            const expected=mode==='no-sale'?'499.000đ':mode==='changed-price'?'250.000đ':'199.000đ';
+            assert.equal(await card.locator('[data-dns-shield-sale-price]').innerText(),expected);
+            assert.equal(await card.getAttribute('data-dns-shield-unit-price'),expected.replace(/\D/g,''));
+            if(mode==='no-sale')assert.equal(await card.locator('del').count(),0);else assert.equal(await card.locator('del').innerText(),'499.000đ');
+            if(mode==='preview'){assert.equal(await card.getAttribute('data-esc-builder-row'),'0');assert.equal(await card.getAttribute('data-esc-source-row'),'0');}
+            if(mode==='live'||mode==='preview'){
+             const style=await card.evaluate(x=>{const s=getComputedStyle(x);return {width:x.getBoundingClientRect().width,radius:s.borderRadius,color:getComputedStyle(x.querySelector('[data-dns-shield-sale-price]')).color,button:getComputedStyle(x.querySelector('a')).backgroundColor};});
+             assert.ok(style.width<=400&&style.width>250);assert.equal(style.radius,'16px');assert.equal(style.color,'rgb(226, 26, 34)');assert.equal(style.button,'rgb(0, 55, 122)');
+             await card.screenshot({path:dir+'/'+mode+'-desktop.png'});
+            }
+            results.checks[mode]='PASS';
+           }
+           await page.setViewportSize({width:390,height:844});await page.goto(root+'/live/',{waitUntil:'networkidle'});
+           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+           await page.locator('[data-dns-shield-product-id]').screenshot({path:dir+'/live-mobile.png'});
+           results.checks.mobile='PASS';assert.deepEqual(errors,[]);results.status='CARD_QA_PASS';
+          }catch(e){results.status='FAIL';results.error=String(e.message).slice(0,500);throw e;}
+          finally{writeFileSync(dir+'/result.json',JSON.stringify(results,null,2));console.log('DNS_CARD_QA '+JSON.stringify(results));await browser.close();}
+          SCRIPT
+          python3 -m http.server 4321 --bind 127.0.0.1 --directory .dns-qa-dist >/tmp/dns-card-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4321/live/ >/dev/null && break; sleep 1; done
+          node dns-card-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-card-evidence
+          path: dns-shield-card-evidence/
+          retention-days: 7
+          if-no-files-found: warn

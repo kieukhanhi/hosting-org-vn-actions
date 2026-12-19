@@ -1,0 +1,68 @@
+name: DNS Shield production QA only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-step5-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Production DNS Shield browser QA
+        shell: bash
+        run: |
+          cat > dns-shield-live-qa.mjs <<'QA'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {writeFileSync} from 'node:fs';
+          const url='https://esc.vn/dns-shield',dir='dns-shield-step5-evidence',target='https://member.esc.vn/member/dns_shield.php?zone=santenmien.ap.vn';
+          const evidence={url,checks:{},realEmailSent:0};const save=()=>writeFileSync(dir+'/live.json',JSON.stringify(evidence,null,2));
+          const browser=await chromium.launch();
+          try{
+            const deadline=Date.now()+120000;let ready=false;const context=await browser.newContext();
+            while(Date.now()<deadline){try{const r=await context.request.get(url,{timeout:15000});const html=await r.text();ready=r.ok()&&html.includes('esc-dns-shield')&&html.includes('domain-count');console.log('READINESS '+JSON.stringify({http:r.status(),ready}));if(ready)break;}catch(e){console.log('READINESS '+e.message.slice(0,150));}await new Promise(r=>setTimeout(r,5000));}
+            assert.ok(ready,'DEPLOY_TIMEOUT DNS Shield new page missing');evidence.checks.deploy='DEPLOY_READY';save();
+            let writes=0,mode='success',payload=null;
+            await context.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',r=>r.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(sel,o)=>{window.__qaCallback=o.callback;o.callback("mock-only-token");return 1},reset:()=>window.__qaCallback("mock-only-token")};'}));
+            await context.route('**/api/contact',async r=>{writes++;payload=r.request().postDataJSON();await r.fulfill({status:mode==='success'?200:503,contentType:'application/json',body:JSON.stringify({ok:mode==='success'})});});
+            const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+            await p.setViewportSize({width:1440,height:900});const resp=await p.goto(url,{waitUntil:'domcontentloaded',timeout:30000});assert.equal(resp.status(),200);await p.evaluate(()=>document.fonts.ready);
+            assert.match(await p.title(),/DNS Shield/i);const canonical=await p.locator('link[rel=canonical]').getAttribute('href');assert.equal(canonical.replace(/\/$/,''),url);evidence.checks.canonical=canonical;
+            assert.match(await p.locator('meta[name=description]').getAttribute('content'),/199\.000/);
+            const root=p.locator('.esc-dns-shield');assert.equal(await root.count(),1);assert.equal(await root.locator('section.hero').count(),1);
+            assert.equal(await root.locator('a[href="'+target+'"]').count(),2);assert.equal(await root.locator('#bang-gia .price').getAttribute('data-unit-price'),'199000');
+            const count=root.locator('#domain-count');for(const [v,expected] of [['1','199.000đ'],['2','398.000đ'],['1000','199.000.000đ'],['0','—'],['1001','—'],['1.5','—'],['','—']]){await count.fill(v);assert.equal(await root.locator('#total-price').textContent(),expected,'Calculator '+v);}
+            await count.fill('1');await root.locator('[data-mode=direct]').click();assert.equal(await root.locator('[data-mode=direct]').getAttribute('aria-pressed'),'true');await root.locator('[data-mode=proxy]').click();assert.equal(await root.locator('[data-mode=proxy]').getAttribute('aria-pressed'),'true');
+            assert.equal(await root.locator('.faq details').count(),8);for(const d of await root.locator('.faq details').all()){await d.locator('summary').click();assert.ok(await d.evaluate(e=>e.open));await d.locator('summary').click();}
+            const form=root.locator('#registration-form');async function fill(){await form.locator('#contact-name').fill('QA mock');await form.locator('#dns-phone').fill('0900000000');await form.locator('#contact-email').fill('qa@example.invalid');await form.locator('#contact-domains').fill('example.com');}
+            await fill();await form.locator('button[type=submit]').click();await p.waitForFunction(()=>document.querySelector('#form-feedback').dataset.state==='success');assert.equal(writes,1);assert.match(payload.subject,/DNS Shield/);mode='fail';await fill();await form.locator('button[type=submit]').click();await p.waitForFunction(()=>document.querySelector('#form-feedback').dataset.state==='error');assert.equal(writes,2);
+            evidence.checks.content='PASS';evidence.checks.seo='PASS';evidence.checks.calculator='PASS';evidence.checks.dnsDemo='PASS';evidence.checks.faq='PASS';evidence.checks.contactMock='PASS';save();
+            const typography=await root.evaluate(e=>({font:getComputedStyle(e).fontFamily,size:getComputedStyle(e).fontSize,line:getComputedStyle(e).lineHeight}));assert.match(typography.font,/Quicksand/i);assert.equal(typography.size,'16px');assert.equal(typography.line,'24px');
+            for(const [w,h] of [[1440,900],[768,1024],[390,844]]){await p.setViewportSize({width:w,height:h});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Horizontal overflow '+w);await p.screenshot({path:dir+'/page-'+w+'.png',fullPage:true});}
+            evidence.checks.responsive='PASS';
+            for(const [w,h] of [[1440,900],[390,844]]){await p.setViewportSize({width:w,height:h});const matches=await p.locator('header a').evaluateAll(a=>a.filter(x=>/\/(?:dns-shield|bao-mat-dns)\/?$/.test(new URL(x.href,location.href).pathname)).map(x=>({text:x.textContent.trim(),path:new URL(x.href).pathname})));assert.ok(matches.some((x,i)=>/bao-mat-dns\/?$/.test(x.path)&&/dns-shield\/?$/.test(matches[i+1]?.path||'')),'Header sibling order missing '+w);}
+            evidence.checks.headerOrder='PASS';const member=await context.request.get(target,{timeout:20000});assert.ok(member.ok(),'Member CTA HTTP '+member.status());assert.equal(new URL(member.url()).origin,'https://member.esc.vn');evidence.checks.member={http:member.status(),url:member.url()};assert.deepEqual(errors,[],'Browser page errors');evidence.status='QA_PASS';save();console.log('STEP5_LIVE '+JSON.stringify(evidence));
+          }catch(e){evidence.status='QA_FAILED';evidence.error=String(e.message).slice(0,350);save();console.log('STEP5_LIVE '+JSON.stringify(evidence));throw e;}finally{await browser.close();}
+          QA
+          mkdir -p dns-shield-step5-evidence
+          node --check dns-shield-live-qa.mjs
+          node dns-shield-live-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-step5-evidence
+          path: dns-shield-step5-evidence/
+          if-no-files-found: warn
+          retention-days: 7

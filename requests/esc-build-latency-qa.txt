@@ -1,0 +1,3 @@
+source_sha=3da6d6b0d8a63358ce0d59de412dbb13d254307f
+purpose=validate-latest-real-release-time-alert
+mode=NO_DEPLOY

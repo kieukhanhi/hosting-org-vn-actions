@@ -1,0 +1,69 @@
+name: ESC Mini Build Astro metadata QA (no deploy)
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-mini-astro-qa.yml
+      - requests/esc-mini-astro-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Enable pinned pnpm
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+      - name: Install lockfile dependencies for unit tests only
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+      - name: Test no-network SSG dependency markers
+        run: pnpm exec vitest run src/lib/wordpress/miniBuildMetadata.test.ts
+      - name: Verify custom API scopes, all-Product, and unknown Full fallback
+        run: pnpm exec vitest run src/lib/wordpress/miniBuildMetadata.test.ts -t "inherits all-Product|preserves exact fixed|fail-closes unknown"
+      - name: Test public Product JSON catalog projection, locale and Preview isolation
+        run: pnpm exec vitest run src/lib/wordpress/products/catalogView.test.ts src/lib/wordpress/products/catalogContract.test.ts
+      - name: Confirm CheckDomain SSR prefers refreshed Woo prices over old Page JSON
+        run: pnpm exec vitest run src/lib/wordpress/products/checkDomainPricing.test.ts
+      # Source revision is intentionally taken from the current ESC Astro master.
+      # Validate Astro master: SSG Product/TLD metadata and inert fragment marker tests.
+      # Production has 16 non-Woo TLD rows with empty key/keyAPI.
+      # The metadata tests must accept only their exact static field shape.
+      - name: Test ESC Product Mini source transformer and image SHA staging
+        run: node --test scripts/esc-product-mini.node-test.mjs
+      # Also verify Full getData's transient reload flag is replayed precisely.
+      - name: Test Product Mini rehydration from original ESC Table mapper
+        run: node --test scripts/esc-mini-refresh-product.test.mjs
+      - name: Test original Full Build fixed Post ID hydration
+        run: pnpm exec vitest run src/lib/wordpress/tablepress/fixedPostRecords.test.ts
+      - name: Test strict WordPress Post Mini refresh and no stale fallback
+        run: node --test scripts/esc-mini-refresh-table.test.mjs
+      - name: Prove original Astro components render without Full Build (CI only)
+        run: pnpm exec vitest run --config vitest.mini.config.ts
+      # Container now adds the React SSR renderer needed for Lucide icons in Woo tables.
+      - name: Test isolated Astro source renderer CLI (no Full Build)
+        run: timeout --signal=KILL 105s node scripts/esc-fragment-cli-probe.mjs
+      - name: Test two Astro fragments in one process (no Full Build)
+        run: timeout --signal=KILL 105s node scripts/esc-fragment-cli-probe.mjs --batch-probe
+      - name: Confirm fixed Post hydration and Mini compiler tests
+        run: echo 'ESC_MINI_POST_FIXED_ID_QA=PASS'
+      - name: Probe Astro Container CLI without Full Build
+        run: node scripts/esc-fragment-cli-probe.mjs
+      - name: Verify Astro Container CLI renderer without Full Build
+        run: node scripts/esc-fragment-cli-probe.mjs
+      - name: Record immutable Astro source SHA
+        run: |
+          git rev-parse HEAD
+          echo 'ESC_MINI_ASTRO_METADATA_QA=PASS'

@@ -1,0 +1,136 @@
+name: Promotion V2.1 release QA (read only)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promotion-v21-release-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify exact build and read-only production QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { chromium } from 'playwright';
+          const sha='2c00d6614700da1099f3b3d4f0fc6703dcf25c60';
+          const site='https://esc.vn', runId=48561198377;
+          const dir='promotion-v21-evidence';fs.mkdirSync(dir,{recursive:true});
+          const result={source_sha:sha,build_run:runId,stage:'BUILD_WAIT',viewports:[]};
+          const save=()=>fs.writeFileSync(dir+'/result.json',JSON.stringify(result,null,2));
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          let browser;
+          try {
+            let done=false;
+            const deadline=Date.now()+300000;
+            while(Date.now()<deadline){
+              const res=await fetch('https://api.github.com/repos/ngocnhanvo/escvn-actions/actions/runs/'+runId,{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
+              assert.ok(res.ok,'Build status HTTP '+res.status);
+              const run=await res.json();
+              assert.equal(run.head_sha,'40ff1a0b65e1cef03a147886939a6d0540b779b5');
+              console.log('BUILD_WAIT',run.id,run.status,run.conclusion);
+              if(run.status==='completed'){assert.equal(run.conclusion,'success','BUILD_FAILED');done=true;break}
+              await sleep(10000);
+            }
+            assert.ok(done,'BUILD_TIMEOUT');result.stage='BUILD_SUCCESS';save();
+            browser=await chromium.launch({headless:true});
+            const ctx=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Ho_Chi_Minh'});
+            const markerDeadline=Date.now()+120000;
+            let ready=false;
+            while(Date.now()<markerDeadline){
+              const res=await ctx.request.get(site+'/esc-release.json?qa='+Date.now(),{headers:{'Cache-Control':'no-cache'},timeout:10000});
+              const marker=res.ok()?await res.json().catch(()=>null):null;
+              console.log('DEPLOY_READINESS',res.status(),marker?.commit);
+              if(marker?.commit===sha&&marker?.target==='esc.vn'){ready=true;break}
+              await sleep(5000);
+            }
+            assert.ok(ready,'DEPLOY_TIMEOUT: expected exact SHA and target');
+            result.stage='DEPLOY_READY';save();await ctx.close();
+            const themes={'ten-mien':['globe','rgb(7, 86, 186)'],hosting:['server','rgb(124, 58, 237)'],email:['mail','rgb(180, 83, 9)'],ssl:['shield-check','rgb(21, 128, 61)'],website:['monitor','rgb(14, 116, 144)'],vps:['cloud','rgb(79, 70, 229)'],combo:['gift','rgb(220, 38, 38)'],fallback:['tag','rgb(100, 116, 139)']};
+            const alias={'ten-mien':'ten-mien',hosting:'hosting',email:'email',ssl:'ssl',website:'website',vps:'vps',server:'vps',combo:'combo'};
+            for(const width of [320,390,768,1024,1440]){
+              const context=await browser.newContext({viewport:{width,height:950},timezoneId:'Asia/Ho_Chi_Minh',reducedMotion:'no-preference',hasTouch:width<640,isMobile:false});
+              const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              try{
+                const res=await page.goto(site+'/khuyen-mai?qa='+Date.now(),{waitUntil:'domcontentloaded',timeout:45000});assert.equal(res.status(),200);
+                const root=page.locator('#esc-promotion-center');
+                await root.waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#esc-promotion-center')?.dataset.promotionEnhanced==='1');
+                const list=root.locator('[data-promotion-regular-list]');
+                const cards=list.locator('[data-promotion-card]:visible');
+                const featured=root.locator('[data-promotion-featured-list] [data-promotion-card]:visible');
+                const count=await cards.count();assert.ok(count>0,'no regular cards');assert.ok(await featured.count()>0,'no featured cards');
+                assert.equal(await list.locator('img').count(),0,'regular banner leak');
+                const grid=await list.evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,gap:getComputedStyle(el).columnGap,overflow:el.scrollWidth-el.clientWidth}));
+                assert.equal(grid.columns,width<640?1:width<1024?2:3,'columns width='+width);assert.ok(grid.overflow<=1,'grid overflow width='+width);
+                const metrics=await cards.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),cta=el.querySelector('[data-promotion-detail-trigger]'),icon=el.querySelector('[data-promotion-icon]'),svg=icon?.querySelector('svg'),header=icon?.parentElement?.parentElement;return {id:el.dataset.promotionId,cats:el.dataset.promotionCategory,key:icon?.dataset.promotionIcon,iconClass:svg?.getAttribute('class'),color:svg?getComputedStyle(svg).color:null,iconWidth:svg?.getBoundingClientRect().width,gradient:header?getComputedStyle(header).backgroundImage:null,overflow:el.scrollWidth-el.clientWidth,y:r.y,h:r.height,ctaBottom:cta?.getBoundingClientRect().bottom,ctaHeight:cta?.getBoundingClientRect().height}}));
+                for(const m of metrics){
+                  const keys=[...new Set(m.cats.split(/\s+/).filter(x=>Object.hasOwn(alias,x)).map(x=>alias[x]))];
+                  const expected=keys.includes('combo')||keys.length>1?'combo':keys[0]||'fallback';
+                  assert.equal(m.key,expected,'icon mapping '+m.id);
+                  assert.ok(m.iconClass?.includes('lucide-'+themes[expected][0]),'icon identity '+m.id);
+                  assert.equal(m.color,themes[expected][1],'icon color '+m.id);
+                  assert.equal(m.iconWidth,width<640?36:48,'icon size '+m.id);
+                  assert.ok(m.gradient?.includes('gradient'),'category background '+m.id);
+                  assert.ok(m.overflow<=1,'card overflow '+m.id);
+                  assert.ok(m.ctaHeight>=47,'CTA height '+m.id);
+                }
+                for(const a of metrics)for(const b of metrics)if(Math.abs(a.y-b.y)<2){assert.ok(Math.abs(a.h-b.h)<=2,'row heights');assert.ok(Math.abs(a.ctaBottom-b.ctaBottom)<=2,'CTA baseline')}
+                await list.screenshot({path:dir+'/cards-'+width+'.png',animations:'disabled'});
+                const all=root.locator('[data-promotion-card]');const initial=await all.evaluateAll(els=>els.map(el=>({cats:el.dataset.promotionCategory.split(/\s+/),status:el.querySelector('[data-promotion-status-label]')?.textContent.trim()})));
+                const filters=root.locator('[data-promotion-category-filter]');
+                for(const filter of await filters.all()){const key=await filter.getAttribute('data-promotion-category-filter');await filter.click();assert.equal(await root.locator('[data-promotion-card]:visible').count(),initial.filter(x=>key==='all'||x.cats.includes(key)).length,'category filter '+key)}
+                await root.locator('[data-promotion-category-filter="all"]').click();
+                const select=root.locator('[data-promotion-status-filter]');
+                const labels={active:'Đang diễn ra',upcoming:'Sắp diễn ra',unlimited:'Không giới hạn',expired:'Hết hạn'};
+                for(const [key,label] of Object.entries(labels)){await select.selectOption(key);assert.equal(await root.locator('[data-promotion-card]:visible').count(),initial.filter(x=>x.status===label).length,'status filter '+key)}
+                await select.selectOption('all');
+                const card=cards.first();const id=await card.getAttribute('data-promotion-id');
+                const cta=card.locator('[data-promotion-detail-trigger]');
+                await cta.click();
+                const dialog=root.locator('dialog[data-promotion-dialog][data-promotion-id="'+id+'"]');
+                await dialog.waitFor({state:'visible'});assert.ok(await dialog.evaluate(el=>el.open));
+                const image=dialog.locator('[data-promotion-dialog-image]');if(await image.count())assert.ok(await image.getAttribute('src'),'dialog deferred image');
+                await dialog.locator('[data-promotion-dialog-close]').click();assert.ok(!(await dialog.evaluate(el=>el.open)));
+                if(width===1440){
+                  await card.scrollIntoViewIfNeeded();await card.hover();await page.waitForTimeout(250);
+                  const transform=await card.evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m42);
+                  assert.ok(Math.abs(transform+4)<0.5,'hover lift '+transform);
+                  const scale=await card.locator('[data-promotion-icon] svg').evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m11);assert.ok(Math.abs(scale-1.1)<0.03,'icon scale '+scale);
+                  await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(250);
+                  assert.equal(await card.evaluate(el=>getComputedStyle(el).transform),'none','reduced motion');
+                }
+                // DOM-only stress fixture, no request or CMS write.
+                await card.evaluate(el=>{el.querySelector('h3').textContent='Tên miền '+ 'X'.repeat(150);const p=el.querySelector('h3 + p');if(p)p.textContent='Mô tả dài '+ 'Y'.repeat(250);});
+                assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'long text overflow '+width);
+                assert.equal(errors.length,0,'browser page errors: '+errors.join('; '));
+                result.viewports.push({width,columns:grid.columns,cards:count,featured:await featured.count(),status:'PASS',metrics});save();
+                console.log('VIEWPORT_PASS',width,count);
+              }finally{await context.close()}
+            }
+            result.stage='QA_PASS';save();console.log('PROMOTION_V21_QA_PASS');
+          }catch(e){result.error=String(e.stack||e);result.stage=result.stage==='DEPLOY_READY'?'QA_FAILED':result.stage+'_FAILED';save();throw e}
+          finally{await browser?.close()}
+          JS
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-v21-release-evidence
+          path: promotion-v21-evidence/
+          retention-days: 7

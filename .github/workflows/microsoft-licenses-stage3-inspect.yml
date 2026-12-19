@@ -1,0 +1,80 @@
+name: ESC Microsoft EN Table Import Readback (Read-only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/microsoft-licenses-stage3-inspect.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read current EN table, import candidates, and Page identity (GET-only)
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,sys,re,html,json,hashlib,urllib.parse
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('esc_sync','scripts/wordpress-home-en-sync.py')
+          sync=importlib.util.module_from_spec(spec)
+          sys.modules[spec.name]=sync
+          spec.loader.exec_module(sync)
+          report={'mode':'GET_ONLY','target_id':'banquyenmicrosoft_00_en','target':None,'candidates':[],'page':None,'errors':[]}
+          w=sync.WordPress()
+          def safe_table(table_id):
+              try:
+                  t=w.table(table_id,allow_missing=True)
+                  if t is None:return {'id':table_id,'exists':False}
+                  return {'id':str(t['id']),'exists':True,'title':t.get('title'),'item_count':len(t.get('items') or []),
+                          'fields':t.get('fields'),'meta':t.get('meta'),'component':t.get('component'),
+                          'settings':t.get('settings'),'items':t.get('items')}
+              except Exception as e:
+                  return {'id':table_id,'error':type(e).__name__+': '+str(e)[:140]}
+          report['target']=safe_table('banquyenmicrosoft_00_en')
+          try:
+              w.login()
+              pg=w.private_page(47206)
+              report['page']={'id':pg.get('id'),'slug':pg.get('slug'),'raw_sha256':hashlib.sha256(pg['content']['raw'].encode()).hexdigest(),
+                              'has_vi_faq':'[table id=banquyenmicrosoft_00 /]' in pg['content']['raw'],
+                              'has_en_faq':'[table id=banquyenmicrosoft_00_en /]' in pg['content']['raw']}
+              for q in ("","&s=MICROSOFT"):
+                  address="/wp-admin/admin.php?page=tablepress&action=list&orderby=id&order=desc"+q
+                  page=w.get_html(address)
+                  pattern=r'<a\b[^>]*class="row-title"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
+                  options=re.findall(pattern,page,re.I|re.S)
+                  for u,title in options:
+                      title=html.unescape(re.sub(r'<[^>]*>','',title)).strip()
+                      parsed=urllib.parse.urlsplit(html.unescape(u))
+                      table_id=urllib.parse.parse_qs(parsed.query).get('table_id',[''])[0]
+                      if (not table_id or not title or (not any(x in title.lower() for x in ['microsoft','faq','license']))):continue
+                      if any(x['id']==table_id for x in report['candidates']):continue
+                      if len(report['candidates'])>=25:break
+                      v=safe_table(table_id)
+                      v['source_list_title']=title
+                      report['candidates'].append(v)
+          except Exception as e:
+              report['errors'].append('INSPECT: '+type(e).__name__+': '+str(e)[:170])
+          out=Path('artifacts/microsoft-licenses-stage3-inspect')
+          out.mkdir(parents=True,exist_ok=True)
+          (out/'readback.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('STAGE3_READBACK_TARGET '+json.dumps(report['target'],ensure_ascii=False)[:2000])
+          print('STAGE3_READBACK_PAGE '+json.dumps(report['page'],ensure_ascii=False))
+          for v in report['candidates']:print('STAGE3_READBACK_CANDIDATE '+json.dumps(v,ensure_ascii=False)[:1700])
+          print('STAGE3_READBACK_ERRORS '+json.dumps(report['errors'],ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: microsoft-licenses-stage3-readback
+          path: artifacts/microsoft-licenses-stage3-inspect/
+          retention-days: 14
+          if-no-files-found: warn

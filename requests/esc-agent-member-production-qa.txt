@@ -1,0 +1,4 @@
+qa ESC Agent embed origins production final
+source_sha=abd45082b0507a8ef640bca34028ad5d4a1e07a7
+production_run=47670728210
+origins=https://member.esc.vn,https://id.esc.vn

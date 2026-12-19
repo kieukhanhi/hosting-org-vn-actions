@@ -1,0 +1,194 @@
+name: Translate the Microsoft 365 English page
+
+on:
+  push:
+    branches: [main]
+    paths: [requests/m365-en-sync.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-wordpress-m365-en-sync
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the scoped request and reviewed translations
+        id: config
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          request = json.loads(Path('requests/m365-en-sync.json').read_text())
+          assert set(request) == {'schema_version','request_id','mode','copy_sha256','guards_sha256'}
+          assert request['schema_version'] == 1
+          assert request['mode'] in ('plan', 'apply', 'inspect', 'finish', 'build-plan', 'recover', 'qa')
+          assert request['request_id'].startswith('m365-en-')
+          for label, name in [('copy', 'm365-en-copy.json'), ('guards', 'm365-en-guards.json')]:
+              payload = Path('scripts/data') / name
+              assert hashlib.sha256(payload.read_bytes()).hexdigest() == request[label + '_sha256'], label + ' checksum mismatch'
+          copy = json.loads(Path('scripts/data/m365-en-copy.json').read_text())
+          guards = json.loads(Path('scripts/data/m365-en-guards.json').read_text())
+          assert copy['source_page_id'] == 47066 and copy['target_page_id'] == 47068
+          assert copy['source_table_id'] == 'microsoft365_00' and copy['target_table_id'] == 'microsoft365_00_en'
+          assert [p['source_id'] for p in copy['products']] == [1005,1006,1007,1008]
+          assert [p['source_id'] for p in guards['products']] == [1005,1006,1007,1008]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('mode=' + request['mode'] + '\n')
+              out.write('copy_sha256=' + request['copy_sha256'] + '\n')
+              out.write('guards_sha256=' + request['guards_sha256'] + '\n')
+          print('M365_REQUEST_VALID: one EN page, one EN table, four linked EN product translations')
+          PY
+          python3 -m py_compile scripts/wordpress-m365-en-table.py scripts/wordpress-m365-en-products.py
+          python3 -m py_compile scripts/wordpress-m365-en-helper-ftps.py scripts/wordpress-m365-en-sync-event.py
+          node --check scripts/wordpress-m365-en-publish.mjs
+          node --check scripts/m365-en-public-qa.mjs
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify source table and native table permissions without writing
+        if: steps.config.outputs.mode != 'qa'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-m365-en-table.py --mode plan --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en
+      - name: Verify original products and translation identities without writing
+        if: steps.config.outputs.mode == 'plan'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-m365-en-products.py --mode plan --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en/products --private-dir "$RUNNER_TEMP/esc-m365-en/products"
+      - name: Inspect the recorded native product copy without writing
+        if: steps.config.outputs.mode == 'inspect'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-m365-en-products.py --mode inspect --inspect-source-id 1005 --inspect-target-id 55832 --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en/products --private-dir "$RUNNER_TEMP/esc-m365-en/products"
+      - name: Save only the four linked English product translations
+        if: steps.config.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          M365_COPY_SHA256: ${{ steps.config.outputs.copy_sha256 }}
+          M365_GUARDS_SHA256: ${{ steps.config.outputs.guards_sha256 }}
+        run: python3 scripts/wordpress-m365-en-products.py --mode apply --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en/products --private-dir "$RUNNER_TEMP/esc-m365-en/products" --expected-copy-sha256 "$M365_COPY_SHA256" --expected-guards-sha256 "$M365_GUARDS_SHA256"
+      - name: Verify the four published translations without authentication or writes
+        if: steps.config.outputs.mode == 'finish' || steps.config.outputs.mode == 'build-plan' || steps.config.outputs.mode == 'recover' || steps.config.outputs.mode == 'qa'
+        run: python3 scripts/wordpress-m365-en-products.py --mode verify --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en/products
+      - name: Create the English table with original product references and image
+        if: steps.config.outputs.mode == 'apply' || steps.config.outputs.mode == 'finish'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-m365-en-table.py --mode apply --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en
+      - name: Insert the English table using the native editor and save the English subtitle
+        if: steps.config.outputs.mode == 'apply' || steps.config.outputs.mode == 'finish'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          M365_PUBLIC_STATUS_DIR: artifacts/m365-en
+        run: node scripts/wordpress-m365-en-publish.mjs --mode apply --guards scripts/data/m365-en-guards.json --copy scripts/data/m365-en-copy.json
+      - name: Prepare the existing FTPS transport and check the bounded helper
+        if: steps.config.outputs.mode == 'recover'
+        run: |
+          apt-get update -qq
+          apt-get install -qq -y --no-install-recommends lftp php-cli
+          php -l scripts/esc-m365-en-sync-once.php
+      - name: Restore only the two confirmed missing delivery events and remove the helper
+        if: steps.config.outputs.mode == 'recover'
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          M365_COPY_SHA256: ${{ steps.config.outputs.copy_sha256 }}
+          M365_GUARDS_SHA256: ${{ steps.config.outputs.guards_sha256 }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            operation_status=$?
+            trap - EXIT
+            set +e
+            python3 scripts/wordpress-m365-en-helper-ftps.py --mode cleanup
+            cleanup_status=$?
+            if [ "$cleanup_status" -ne 0 ]; then
+              echo 'CLEANUP_FAILED: temporary admin helper requires review'
+              exit "$cleanup_status"
+            fi
+            exit "$operation_status"
+          }
+          trap cleanup EXIT
+          python3 scripts/wordpress-m365-en-helper-ftps.py --mode stage
+          python3 scripts/wordpress-m365-en-sync-event.py --mode apply --copy scripts/data/m365-en-copy.json --guards scripts/data/m365-en-guards.json --output-dir artifacts/m365-en/reconciliation --expected-copy-sha256 "$M365_COPY_SHA256" --expected-guards-sha256 "$M365_GUARDS_SHA256"
+      - name: Run and track the existing WordPress production build
+        if: steps.config.outputs.mode == 'apply' || steps.config.outputs.mode == 'finish' || steps.config.outputs.mode == 'recover'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          M365_ALLOW_UNTRACKED_CMS_BUILD: ${{ steps.config.outputs.mode == 'recover' && '0' || '1' }}
+          M365_EXPECTED_ASTRO_SHA: 5e1adeaeab666d3743429a1792c7b5c346b544ec
+          M365_PUBLIC_STATUS_DIR: artifacts/m365-en
+        run: node scripts/wordpress-m365-en-publish.mjs --mode build --guards scripts/data/m365-en-guards.json --copy scripts/data/m365-en-copy.json
+      - name: Read the official build state without triggering a build
+        if: steps.config.outputs.mode == 'build-plan'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          M365_PUBLIC_STATUS_DIR: artifacts/m365-en
+        run: node scripts/wordpress-m365-en-publish.mjs --mode build-plan --guards scripts/data/m365-en-guards.json --copy scripts/data/m365-en-copy.json
+      - name: Verify public English and Vietnamese content on desktop and mobile
+        if: steps.config.outputs.mode == 'apply' || steps.config.outputs.mode == 'finish' || steps.config.outputs.mode == 'recover' || steps.config.outputs.mode == 'qa'
+        env:
+          QA_OUTPUT_DIR: artifacts/m365-en/public-qa
+          QA_VIEWPORTS: ${{ steps.config.outputs.mode == 'qa' && 'mobile' || 'desktop,mobile' }}
+        run: node scripts/m365-en-public-qa.mjs
+      - name: Confirm helper cleanup even after an interrupted or failed recovery
+        if: always() && steps.config.outputs.mode == 'recover'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+        run: python3 scripts/wordpress-m365-en-helper-ftps.py --mode cleanup
+      - name: Preserve public content backups and verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m365-en-evidence-${{ github.run_id }}
+          path: artifacts/m365-en/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Remove private runner snapshots
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          directory = Path(os.environ['RUNNER_TEMP']) / 'esc-m365-en'
+          if directory.exists():
+              shutil.rmtree(directory)
+          PY

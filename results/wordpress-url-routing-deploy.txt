@@ -1,0 +1,9 @@
+workflow=Deploy ESC WordPress URL Routing Runtime
+status=success
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=241585eb4f91a982998a0e5679dc094f7ee39062
+run_id=37556863585
+run_attempt=1
+run_url=https://github.com/ngocnhanvo/escvn-actions/actions/runs/37556863585
+completed_at=2026-10-07T01:24:42Z

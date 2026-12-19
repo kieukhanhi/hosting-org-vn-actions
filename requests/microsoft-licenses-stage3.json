@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "request_id": "microsoft-en-stage3-20261209-apply",
+  "mode": "apply",
+  "source_page_id": 47204,
+  "target_page_id": 47206,
+  "source_table_id": "banquyenmicrosoft_00",
+  "target_table_id": "banquyenmicrosoft_00_en",
+  "source_page_sha256": "c945b8938077e87d9e58e9ca1c0398da2b4be782303c4dc40bb95d96e7148f70",
+  "target_before_sha256": "808956c4c10c87d249d50fff42bbb157417e158c5594eeab5cbf80d5d6c13863",
+  "draft_sha256": "073e980df120e037a141d4eca127e52781b98f7c588927e8537de761ea178c1d",
+  "faq_source_sha256": "809fc60659a41956d7941fb7a167ee015d0f079e3b3fb60a9c106a797e5d52e2",
+  "faq_english_payload_sha256": "5488e88a6f8c70d184aa5288ba1639b0f9df46a74456c98c8a12764be0bc7cc6"
+}

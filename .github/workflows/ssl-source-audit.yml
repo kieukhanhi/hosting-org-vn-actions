@@ -1,0 +1,56 @@
+name: SSL source audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ssl-source-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public CMS sources
+        shell: python
+        run: |
+          import json, urllib.request, urllib.parse, concurrent.futures
+          base = 'https://admin.esc.vn/wp-json'
+          pages = ['chungchiso-ssl','chung-chi-so-geotrust','chung-chi-so-sectigo','chung-chi-so-digicert-2','dvssl','ovssl','evssl','chung-chi-so-globalsign']
+          products = [
+            'geotrust-quickssl-premium','geotrust-quickssl-premium-wildcard','geotrust-rapidssl','geotrust-rapidssl-wildcard','geotrust-true-businessid','geotrust-true-businessid-wildcard','geotrust-true-businessid-with-ev',
+            'digicert-basic-ev-ssl','digicert-basic-ov-ssl','digicert-basic-ov-ssl-wildcard','digicert-secure-site','digicert-secure-site-pro','digicert-secure-site-pro-with-ev','digicert-secure-site-with-ev',
+            'globalsign-alpha-wildcard-ssl','globalsign-alphassl','globalsign-dv-ssl','globalsign-ev-ssl','globalsign-ov-ssl','globalsign-ov-wildcard-ssl','globalsign-wildcard-dv-ssl',
+            'sectigo-essential-wildcard-dv','sectigo-ev-multi-domain-ssl-3-domains','sectigo-ev-ssl','sectigo-multi-domain-ssl-ov','sectigo-positive-ev-ssl','sectigo-positivessl-dv','sectigo-positivessl-multi-domain-dv','sectigo-positivessl-multi-domain-ev','sectigo-positivessl-wildcard-dv','sectigo-premiumssl-ov','sectigo-premiumssl-wildcard-ov','sectigo-ssl-dv']
+          prefixes = ['geotrust','sectigo','digicert','globalsign','dvssl','ovssl','evssl','tongquanssl']
+          def get(path):
+              req = urllib.request.Request(base + path, headers={'Accept':'application/json','User-Agent':'ESC-SSL-ReadOnly-Audit/1.0'})
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  return json.load(response)
+          def inspect(job):
+              kind, slug = job
+              try:
+                  if kind == 'table':
+                      raw = get('/tablepress/v1/tables/prefix/'+slug+'?per_page=30')
+                      if not isinstance(raw,list) or not raw: raise ValueError('no tables')
+                      return {'kind':kind,'prefix':slug,'tables':[{'id':t.get('id'),'component':t.get('component'),'source':t.get('meta',{}).get('api') if t.get('meta',{}).get('api') in ('','Product','Page','ProductCategory') else 'REST','fields':[f.get('key') for f in t.get('fields',[])],'rows':len(t.get('items',[])),'features_map':sorted(set(str(i.get('api-features','')) for i in t.get('items',[]) if i.get('api-features'))),'has_literal_features':sum(bool(i.get('features')) for i in t.get('items',[]))} for t in raw]}
+                  query = urllib.parse.urlencode({'slug':slug,'status':'publish','_fields':'id,slug,acf,content,excerpt,product_categories'})
+                  rows = get('/wp/v2/'+('pages' if kind=='page' else 'product')+'?'+query)
+                  if not isinstance(rows,list) or len(rows)!=1: raise ValueError('expected one published record')
+                  r=rows[0]; a=r.get('acf') or {}; lang=a.get('product_lang')
+                  if isinstance(lang,dict): lang=lang.get('value')
+                  out={'kind':kind,'slug':slug,'id':r.get('id'),'lang':lang,'content_length':len(r.get('content',{}).get('rendered','') or ''),'excerpt_length':len(r.get('excerpt',{}).get('rendered','') or '')}
+                  if kind=='page':
+                      import re
+                      out['shortcodes']=re.findall(r'\[table\s+id\s*=\s*["\']?([\w-]+)',r.get('content',{}).get('rendered',''))
+                  return out
+              except Exception as e:
+                  return {'kind':kind,'slug':slug,'error':type(e).__name__+': '+str(e)[:160]}
+          jobs=[('page',p) for p in pages]+[('product',p) for p in products]+[('table',p) for p in prefixes]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              records=list(pool.map(inspect,jobs))
+          for r in records: print(json.dumps(r,ensure_ascii=False))
+          errors=sum('error' in r for r in records)
+          print('READ_ONLY_AUDIT',len(records),'records;',errors,'errors; no CMS writes')
+          if errors: raise SystemExit(1)

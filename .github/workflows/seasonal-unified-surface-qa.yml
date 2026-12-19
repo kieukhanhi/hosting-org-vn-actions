@@ -1,0 +1,84 @@
+name: Unified Frosted surface QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-unified-surface-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: 34999d7ae30777e43a66f2376710b0bff6987629
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Test candidate against real public DOM without CMS writes
+        run: |
+          mkdir -p evidence
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {renderChristmasEffect} from './source/src/lib/seasonal/christmasEffects.mjs';
+          const markup=renderChristmasEffect('frosted_background',{active:true,theme:'christmas',effects:{frosted_background:true}});
+          const css=markup.match(/<style>([\s\S]+)<\/style>/)[1];
+          const browser=await chromium.launch();
+          const result=[];
+          try{
+            for(const path of ['/bao-ve-ten-mien','/','/google-workspace','/khuyen-mai'])for(const width of [1366,390]){
+              const p=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
+              const response=await p.goto('https://esc.vn'+path,{waitUntil:'domcontentloaded',timeout:45000});
+              assert.ok(response.ok(),path);
+              await p.locator('main#main-content').waitFor();
+              // Temporarily detach only the published Frosted style in this isolated browser.
+              const old=await p.evaluate(()=>Array.from(document.querySelectorAll('style')).filter(s=>s.textContent.includes('.esc-xmas-frosted-bg')).map(s=>{const c=s.textContent;s.textContent='';return c}));
+              const selector='main#main-content,main#main-content [data-esc-frosted-surface],main#main-content .article-content > :is(div,span) > div[style*="background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%)"],main#main-content .article-content > div[style*="background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%)"],main#main-content .article-content [style*="border-radius"],main#main-content .article-content article.rounded-3xl,#main-header,footer,[data-esc-frosted-preserve]';
+              const snapshot=()=>p.locator(selector).evaluateAll(es=>es.map(e=>{const c=getComputedStyle(e);return {tag:e.tagName,marker:e.getAttribute('data-esc-frosted-surface'),inline:e.getAttribute('style'),preserve:e.hasAttribute('data-esc-frosted-preserve'),id:e.id,cls:typeof e.className==='string'?e.className:'',bg:c.backgroundColor,image:c.backgroundImage,w:e.offsetWidth,h:e.offsetHeight,color:c.color,font:c.fontSize}}));
+              await p.evaluate(()=>document.fonts.ready);
+              const off=await snapshot();
+              const style=await p.addStyleTag({content:css});
+              const on=await snapshot();
+              assert.ok(on.find(x=>x.id==='main-content')?.image.includes('data:image/svg+xml'),path+' canvas');
+              assert.equal(on.length,off.length);
+              let editor=0,protectedCount=0;
+              for(let i=0;i<off.length;i++){
+                const a=off[i],b=on[i];
+                assert.equal(b.w,a.w,path+' width');assert.equal(b.h,a.h,path+' height');assert.equal(b.color,a.color,path+' text');assert.equal(b.font,a.font,path+' font');
+                if(a.marker==='hero'||a.marker==='neutral'||(a.inline?.includes('background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%)')&&!a.inline.includes('border-radius')&&!a.inline.includes('box-shadow'))){
+                  assert.equal(b.bg,'rgba(0, 0, 0, 0)',path+' neutral');
+                  assert.equal(b.image,'none',path+' repeated tile');
+                  if(!a.marker)editor++;
+                }else if(a.preserve||a.id==='main-header'||a.tag==='FOOTER'||a.inline?.includes('border-radius')||a.tag==='ARTICLE'){
+                  assert.equal(b.bg,a.bg,path+' protected color');assert.equal(b.image,a.image,path+' protected image');protectedCount++;
+                }
+              }
+              if(path==='/bao-ve-ten-mien')assert.ok(editor>0,'actual Editor gradient not matched');
+              const count=await p.locator('main#main-content,main#main-content *').evaluateAll(es=>es.filter(e=>getComputedStyle(e).backgroundImage.includes('data:image/svg+xml')&&getComputedStyle(e).backgroundImage.includes('linear-gradient(105deg')).length);
+              assert.equal(count,1,path+' exactly one Frosted canvas');
+              const name=path==='/'?'home':path.slice(1);
+              await style.evaluate(e=>e.remove());
+              const restored=await snapshot();
+              assert.equal(restored.length,off.length);
+              for(let i=0;i<off.length;i++){const {w,h,...a}=off[i],{w:rw,h:rh,...b}=restored[i];assert.deepEqual(b,a,path+' exact style restoration');assert.ok(Math.abs(rw-w)<=1&&Math.abs(rh-h)<=1,path+' restored layout');}
+              await p.addStyleTag({content:css});
+              await p.screenshot({path:'evidence/'+name+'-'+width+'-on.png',animations:'disabled'});
+              result.push({path,width,editor,protectedCount,existingFrosted:old.length,canvasCount:count,status:'PASS'});
+              console.log('UNIFIED_QA '+JSON.stringify(result.at(-1)));
+              await p.close();
+            }
+          }finally{await browser.close()}
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-frosted-evidence
+          path: evidence/
+          retention-days: 7

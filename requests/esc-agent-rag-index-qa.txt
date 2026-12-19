@@ -1,0 +1,2 @@
+source_sha=61cccc799baf52f69dfd69b7dc6c3066439bd68c
+purpose=Resume VNNIC crawl and verify production index after QA state-size fix

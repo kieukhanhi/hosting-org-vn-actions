@@ -1,0 +1,39 @@
+name: Update SSL selector labels
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ssl-selector-labels.yml'
+      - 'scripts/ssl-selector-labels.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-ssl-selector-labels
+  cancel-in-progress: false
+jobs:
+  labels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Update SSL selector display labels
+        run: |
+          node --check scripts/ssl-selector-labels.mjs
+          node scripts/ssl-selector-labels.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-selector-labels-evidence
+          path: ssl-selector-labels-evidence/
+          retention-days: 30
+          if-no-files-found: warn

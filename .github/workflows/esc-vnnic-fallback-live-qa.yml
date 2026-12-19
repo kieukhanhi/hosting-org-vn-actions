@@ -1,0 +1,29 @@
+name: ESC VNNIC Domain Fallback Live QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-vnnic-fallback-live-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-vnnic-fallback-live-qa
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout ESC Actions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate VNNIC live QA script
+        run: python3 -m py_compile scripts/esc-vnnic-fallback-live-qa.py
+      - name: Verify live ESC fallback to official VNNIC
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/esc-vnnic-fallback-live-qa.py

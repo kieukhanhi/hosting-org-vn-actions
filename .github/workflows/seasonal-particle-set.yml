@@ -1,0 +1,27 @@
+name: Seasonal particle setter
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-particle-set.yml'
+      - '.github/scripts/seasonal-particle-set.mjs'
+permissions:
+  contents: read
+jobs:
+  set:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Set Seasonal particles
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          TARGET_PARTICLES: '7'
+        run: node .github/scripts/seasonal-particle-set.mjs

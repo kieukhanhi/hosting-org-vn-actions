@@ -1,0 +1,62 @@
+name: Promotion Center step 7 live QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-step7-live-qa.txt']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-promotion-center-step7-live-qa
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate locked QA request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'page_id=606' requests/promotion-center-step7-live-qa.txt
+          grep -Fqx 'table=khuyenmai_00' requests/promotion-center-step7-live-qa.txt
+          grep -Fqx 'source_sha=d91ea45974eaa652a0d2ff03799c8918f7d1726f' requests/promotion-center-step7-live-qa.txt
+          grep -Fqx 'scope=live_qa_builder_restore' requests/promotion-center-step7-live-qa.txt
+          node --check scripts/promotion-center-step7-live-qa.mjs
+
+      - name: Validate WordPress credentials
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+
+      - name: Run production and reversible Builder QA
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/promotion-center-step7-live-qa.mjs
+
+      - name: Upload Step 7 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-center-step7-live-${{ github.run_id }}
+          path: promotion-step7-live-evidence/
+          if-no-files-found: warn
+          retention-days: 7

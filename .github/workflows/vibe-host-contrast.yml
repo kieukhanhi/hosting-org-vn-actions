@@ -1,0 +1,175 @@
+name: Vibe Host hero and contact contrast
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vibe-host-contrast.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-vibe-host-catalog
+  cancel-in-progress: false
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: mcr.microsoft.com/playwright:v1.64.0-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Update only hero and consultation
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          cat > vibe-contrast-run.mjs <<'VIBE_SCRIPT'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          const HOST='https://admin.esc.vn', ID=55928;
+          const browser=await chromium.launch();
+          const page=await browser.newPage();
+          try{
+            let opened=false;
+            for(let attempt=1;attempt<=3;attempt++){
+              try{
+                await page.goto(HOST+'/wp-admin/',{waitUntil:'commit',timeout:60000});
+                await page.waitForLoadState('domcontentloaded',{timeout:25000}).catch(()=>{});
+                await page.locator('#user_login,#wpadminbar,#wpbody').first().waitFor({state:'attached',timeout:25000});
+                opened=true;break;
+              }catch(e){console.log('Admin connection attempt '+attempt+' failed: '+e.name);if(attempt<3)await new Promise(r=>setTimeout(r,3000*attempt));}
+            }
+            assert(opened,'WordPress admin connection unavailable after 3 attempts');
+            assert.equal(new URL(page.url()).origin,HOST);
+            if(await page.locator('#user_login').isVisible()){
+              assert.equal(await page.locator('input[name*="captcha" i], input[id*="captcha" i], iframe[src*="captcha" i], #loginform input[type=number]').count(),0,'Interactive verification required');
+              assert(process.env.WP_ADMIN_USERNAME&&process.env.WP_ADMIN_PASSWORD);
+              const action=await page.locator('#loginform').getAttribute('action');assert.equal(new URL(action||page.url(),page.url()).origin,HOST);
+              await page.locator('#user_login').fill(process.env.WP_ADMIN_USERNAME);
+              await page.locator('#user_pass').fill(process.env.WP_ADMIN_PASSWORD);
+              await Promise.all([page.waitForNavigation({waitUntil:'commit',timeout:60000}),page.locator('#wp-submit').click()]);
+            }
+            await page.waitForLoadState('domcontentloaded',{timeout:25000}).catch(()=>{});
+            assert.equal(new URL(page.url()).origin,HOST);assert(new URL(page.url()).pathname.startsWith('/wp-admin/'));
+            const nonce=await page.evaluate(async()=> (await (await fetch('/wp-admin/admin-ajax.php?action=rest-nonce',{redirect:'error'})).text()).trim());
+            assert.match(nonce,/^[a-f0-9]{10}$/i);
+            async function api(path,data){
+              const opts={headers:{'X-WP-Nonce':nonce},maxRedirects:0,timeout:60000};
+              const r=data===undefined?await page.request.get(HOST+path,opts):await page.request.post(HOST+path,{...opts,data});
+              assert(r.ok(),path.split('?')[0]+' HTTP '+r.status());return await r.json();
+            }
+          
+            const path='/wp-json/wp/v2/pages/'+ID+'?context=edit', before=await api(path);
+            assert.equal(before.id,ID);assert.equal(before.slug,'vibe-host');assert.equal(before.status,'publish');assert.equal(before.acf.action,'PublicPage');assert.equal(before.acf.key,'vibe-host');
+            const raw=before.content.raw, oldCss=before.acf.cssmore||'';
+            assert(typeof raw==='string' && raw.includes('vibehost_00'));
+            const fixture=await browser.newPage({viewport:{width:1440,height:900}});
+            const result=await fixture.evaluate(({raw,oldCss})=>{
+              const edits=[
+                ['.vh-hero',{
+                  'background':'radial-gradient(ellipse at 90% 25%, #d9e8ff 0%, transparent 55%), linear-gradient(115deg,#f8fbff,#eaf2ff)',
+                  'padding-top':'clamp(48px,5.3vw,76px)','padding-bottom':'clamp(48px,5.3vw,76px)'
+                }],
+                ['.vh-hero .vh-eyebrow',{'color':'#00377a','font-weight':'700','margin-bottom':'20px'}],
+                ['.vh-brandmark',{'background':'#00377a','color':'#ffffff','font-size':'1.125rem','font-weight':'700'}],
+                ['#vh-title',{'color':'#102c51','font-size':'clamp(2.25rem,4.3vw,3.75rem)','line-height':'1.12','font-weight':'700','letter-spacing':'-0.025em','margin':'0 0 20px'}],
+                ['#vh-title > span',{'color':'#0755b3','font-size':'inherit','line-height':'inherit','font-weight':'inherit','letter-spacing':'inherit','display':'inline'}],
+                ['.vh-lead',{'color':'#364d69','font-size':'1.125rem','line-height':'1.75','margin-top':'20px'}],
+                ['.vh-actions',{'margin-top':'26px','gap':'12px'}],
+                ['.vh-hero .vh-btn-primary',{'background':'#00377a','color':'#ffffff','border':'1px solid #00377a','box-shadow':'0 8px 20px rgba(0,55,122,.24)','font-weight':'700','opacity':'1'}],
+                ['.vh-hero .vh-btn-secondary',{'background':'#ffffff','color':'#00377a','border':'1px solid #b9cce3','font-weight':'700'}],
+                ['.vh-hero-notes span',{'color':'#405875'}],
+                ['.vh-workbench',{'box-shadow':'0 24px 60px rgba(0,55,122,.18)','border':'1px solid #c8d9ee'}],
+                ['.vh-app-icon',{'background':'#00377a','color':'#ffffff'}],
+                ['.vh-demo-panel',{'background':'#102746','color':'#ffffff'}],
+                ['.vh-demo-panel p',{'color':'#d2e3f8'}],
+                ['.vh-demo-panel code',{'color':'#ffffff'}],
+                ['.vh-contact-grid > div > p:not(.vh-eyebrow)',{'color':'#ffffff','opacity':'1','margin':'16px 0 22px','line-height':'1.7'}],
+                ['.vh-contact-section .vh-eyebrow',{'color':'#d8eaff','opacity':'1'}],
+                ['.vh-contact-section h2',{'color':'#ffffff','opacity':'1'}],
+                ['.vh-contact-tel',{'color':'#ffffff','font-size':'1.875rem','line-height':'1.4','font-weight':'700'}],
+                ['.vh-contact-email',{'color':'#ffffff'}],
+                ['.vh-form-heading p,.vh-form-help,.vh-form-disclosure,.vh-form-status,.vh-registration noscript p',{'color':'#475569','opacity':'1'}],
+                ['.vh-registration button[type="submit"]',{'background':'#00377a','color':'#ffffff','border':'1px solid #00377a','font-weight':'700','opacity':'1','box-shadow':'0 6px 16px rgba(0,55,122,.18)'}]
+              ];
+              let html=raw;const hits={};
+              for(const section of ['vh-hero','vh-contact-section']){
+                const re=new RegExp('<section\\b(?=[^>]*\\bclass="[^"]*\\b'+section+'\\b)[^>]*>[\\s\\S]*?<\\/section>','g');
+                const matches=[...html.matchAll(re)];if(matches.length!==1)throw Error('Unexpected section count '+section);
+                const tpl=document.createElement('template');tpl.innerHTML=matches[0][0];
+                const wrapper=document.createElement('div');wrapper.append(tpl.content);
+                for(const [selector,styles] of edits){
+                  for(const e of wrapper.querySelectorAll(selector)){
+                    hits[selector]=(hits[selector]||0)+1;
+                    for(const [k,v] of Object.entries(styles))e.style.setProperty(k,v,(['font-size','padding-top','padding-bottom','background'].includes(k) && !e.matches('.vh-btn-primary,.vh-registration button[type=submit]'))?'':'important');
+                  }
+                }
+                html=html.replace(matches[0][0],()=>wrapper.innerHTML);
+              }
+              for(const [selector] of edits)if(!hits[selector])throw Error('Missing selector '+selector);
+              const scope='main#main-content:has(.vh-hero) .article-content ';
+              const start='/* VIBE_HOST_HERO_CONTACT_QA_V1 */',end='/* END_VIBE_HOST_HERO_CONTACT_QA_V1 */';
+              const baseCss=oldCss.includes(start)?oldCss.slice(0,oldCss.indexOf(start))+oldCss.slice(oldCss.indexOf(end)+end.length):oldCss;
+              const css=baseCss.trimEnd()+'\n'+start+'\n'+[
+                scope+'.vh-hero #vh-title{font-size:clamp(2.25rem,4.3vw,3.75rem)!important;line-height:1.12!important;font-weight:700!important;}',
+                scope+'.vh-hero #vh-title>span{font-size:inherit!important;line-height:inherit!important;font-weight:inherit!important;color:#0755b3!important;}',
+                scope+'.vh-hero .vh-btn-primary,'+scope+'.vh-registration button[type=submit]{background:#00377a!important;color:#fff!important;opacity:1!important;border-color:#00377a!important;}',
+                scope+'.vh-hero .vh-btn-primary:hover,'+scope+'.vh-registration button[type=submit]:hover{background:#0755b3!important;color:#fff!important;}',
+                scope+'.vh-registration input::placeholder,'+scope+'.vh-registration textarea::placeholder{color:#526477!important;opacity:1!important;}',
+                '@media(max-width:780px){'+scope+'.vh-hero{padding-top:48px!important;padding-bottom:48px!important;}'+scope+'.vh-hero #vh-title{font-size:2.25rem!important;}'+scope+'.vh-hero .vh-lead{font-size:1rem!important;}}',
+                end
+              ].join('\n');
+              return {html,css,hits};
+            },{raw,oldCss});
+            assert(!/font-family\s*:/.test(result.css.slice(oldCss.length)));
+            assert.equal(result.html.split('vibehost_00').length,raw.split('vibehost_00').length);
+            const current=await api(path);assert.equal(current.content.raw,raw);assert.equal(current.acf.cssmore,oldCss);
+            if(result.html!==raw||result.css!==oldCss)await api(path,{content:result.html,acf:{cssmore:result.css}});
+            const after=await api(path);assert.equal(after.status,'publish');assert.equal(after.content.raw,result.html);assert.equal(after.acf.cssmore,result.css);
+            console.log('VIBE_HERO_CONTACT_SAVED '+JSON.stringify({pageId:ID,selectors:result.hits,tableUntouched:true,productsUntouched:true}));
+          }finally{await browser.close();}
+          
+          VIBE_SCRIPT
+          node --check vibe-contrast-run.mjs
+          node vibe-contrast-run.mjs
+      - name: Trigger existing WordPress production build
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/wordpress-build-trigger-e2e.mjs
+      - name: Verify public desktop and mobile
+        run: |
+          cat > vibe-contrast-qa.mjs <<'VIBE_QA'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch();
+          try{
+           const page=await browser.newPage({viewport:{width:1440,height:900}});
+           const check=async()=>{
+             const response=await page.goto('https://esc.vn/vibe-host',{waitUntil:'domcontentloaded',timeout:30000});
+             assert(response?.ok());
+             return await page.evaluate(()=>{
+               const get=s=>{const e=document.querySelector(s);if(!e)return null;const c=getComputedStyle(e);return {color:c.color,background:c.backgroundColor,size:parseFloat(c.fontSize),weight:c.fontWeight,opacity:c.opacity,visible:e.getBoundingClientRect().width>0,disabled:e.disabled||false};};
+               return {title:get('#vh-title'),accent:get('#vh-title>span'),hero:get('.vh-hero .vh-btn-primary'),copy:get('.vh-contact-grid > div > p:not(.vh-eyebrow)'),submit:get('#vh-registration button[type=submit]'),demo:get('#vh-demo-text'),overflow:document.documentElement.scrollWidth>innerWidth+1};
+             });
+           };
+           let m;
+           for(let i=0;i<45;i++){
+             try{m=await check();if(m.hero?.background==='rgb(0, 55, 122)'&&m.submit?.background==='rgb(0, 55, 122)'&&m.accent?.size>=35&&m.copy?.color==='rgb(255, 255, 255)')break;}catch{}
+             await new Promise(r=>setTimeout(r,8000));
+           }
+           for(const width of [1440,390]){
+             await page.setViewportSize({width,height:900});
+             m=await check();
+             console.log('VIBE_PUBLIC_QA '+JSON.stringify({width,...m}));
+             assert.equal(m.hero?.background,'rgb(0, 55, 122)');assert.equal(m.hero?.color,'rgb(255, 255, 255)');
+             assert.equal(m.submit?.background,'rgb(0, 55, 122)');assert.equal(m.submit?.color,'rgb(255, 255, 255)');
+             assert.equal(m.copy?.color,'rgb(255, 255, 255)');assert(m.accent?.size>=35);assert(m.accent?.visible);assert(m.submit?.visible);assert(!m.submit?.disabled);assert(!m.overflow);
+           }
+          }finally{await browser.close();}
+          
+          VIBE_QA
+          node --check vibe-contrast-qa.mjs
+          node vibe-contrast-qa.mjs

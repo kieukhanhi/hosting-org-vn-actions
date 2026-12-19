@@ -1,0 +1,96 @@
+name: Frosted V3 production QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/seasonal-frosted-v3-live-qa.txt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify production and authorized unsaved drafts
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          node --check .github/scripts/seasonal-frosted-v3-live-qa.mjs
+          node .github/scripts/seasonal-frosted-v3-live-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frosted-v3-live
+          path: seasonal-frosted-v3-evidence/
+          retention-days: 7
+  lighthouse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      matrix:
+        form: [desktop, mobile]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0 lighthouse@12.8.2
+      - name: Compare published homepage performance
+        shell: bash
+        env:
+          FORM: ${{ matrix.form }}
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(node -e "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())")"
+          mkdir -p lighthouse
+          flags=()
+          if [ "$FORM" = desktop ]; then flags+=(--preset=desktop); fi
+          ./node_modules/.bin/lighthouse https://esc.vn/ --output=json --output-path="lighthouse/after-$FORM.json" --only-categories=performance,accessibility,best-practices,seo --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" "${flags[@]}"
+          node -e "const j=require('./lighthouse/after-'+process.env.FORM+'.json');console.log('AFTER '+process.env.FORM+' '+JSON.stringify({scores:Object.fromEntries(Object.entries(j.categories).map(([k,v])=>[k,v.score*100])),metrics:Object.fromEntries(['largest-contentful-paint','first-contentful-paint','speed-index','total-blocking-time','cumulative-layout-shift','server-response-time'].map(k=>[k,j.audits[k]?.numericValue]))}))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frosted-v3-after-${{ matrix.form }}
+          path: lighthouse/
+          retention-days: 7
+  prior_metrics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49241382521
+          pattern: frosted-v3-before-*
+          path: reports/baseline
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49241917236
+          pattern: frosted-v3-after-*
+          path: reports/after1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49242195613
+          pattern: frosted-v3-after-*
+          path: reports/after2
+      - name: Diagnose score variation from real reports
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          for p in sorted(pathlib.Path('reports').rglob('*.json')):
+            j=json.loads(p.read_text())
+            names=['largest-contentful-paint','first-contentful-paint','speed-index','total-blocking-time','cumulative-layout-shift','server-response-time']
+            print('PRIOR_LH '+str(p)+' '+json.dumps({'performance':j['categories']['performance']['score']*100,'metrics':{n:j['audits'].get(n,{}).get('numericValue') for n in names}}))
+          PY

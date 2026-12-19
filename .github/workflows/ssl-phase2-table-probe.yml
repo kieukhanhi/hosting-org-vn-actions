@@ -1,0 +1,25 @@
+name: Inspect SSL FAQ editor
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase2-table-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase2-table-probe.mjs
+      - run: node scripts/ssl-phase2-table-probe.mjs

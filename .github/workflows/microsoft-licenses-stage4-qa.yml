@@ -1,0 +1,43 @@
+name: ESC Microsoft Licenses Stage 4 Public QA (Read-only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/microsoft-licenses-stage4-qa.yml'
+      - 'scripts/microsoft-licenses-stage4-qa.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-microsoft-licenses-stage4-public-qa
+  cancel-in-progress: false
+
+jobs:
+  public_qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Use container Chromium
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Live desktop and mobile parity QA
+        run: node scripts/microsoft-licenses-stage4-qa.mjs
+      - name: Upload public QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-licenses-stage4-public-qa
+          path: artifacts/microsoft-licenses-stage4/
+          retention-days: 14
+          if-no-files-found: warn

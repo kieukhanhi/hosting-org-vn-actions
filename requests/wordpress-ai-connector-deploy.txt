@@ -1,0 +1,3 @@
+source_sha=8ea8786fb5ca8f704aba6de3bec374c1320eafad
+requested_at=2026-12-11
+purpose=Re-verify MCP API-key and OAuth identity binding to the authenticated WordPress account

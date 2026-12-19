@@ -1,0 +1,132 @@
+name: DNS Shield price display
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-price-display.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Update DNS Shield price display only
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > dns-shield-price-display.mjs <<'DNS_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn';
+          const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+          assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD,'WordPress credentials unavailable');
+          assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST,'Wrong host');
+          const payload=null;
+          const dir='dns-shield-price-display-evidence';mkdirSync(dir,{recursive:true});
+          const evidence={scope:'WRITE_SCOPE: WordPress page 55875 content only',changed:0,skipped_unchanged:0,temporary_created:0,cleanup_remaining:0,checks:{}};
+          const save=()=>writeFileSync(dir+'/result.json',JSON.stringify(evidence,null,2));
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage();
+          let id=55875;
+          try{
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);
+            await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            const loginText=await page.locator('#loginform').innerText();
+            const m=loginText.match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+            if(m){const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count(),'Unsupported login verification');await f.fill(String(m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]- +m[3]:+m[1]* +m[3]));}
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);assert.ok(!page.url().includes('wp-login.php'),'WP login failed');
+           const nonce=await page.evaluate(async()=>{const r=await fetch('/wp-admin/admin-ajax.php?action=rest-nonce',{credentials:'same-origin',cache:'no-store'});return r.ok?(await r.text()).trim():'';});
+           assert.match(nonce,/^[a-f0-9]{10}$/,'REST nonce unavailable');
+           async function request(path,body){return page.evaluate(async({path,body,nonce})=>{const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':nonce,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json().catch(()=>null),pages:Number(r.headers.get('X-WP-TotalPages')||1)};},{path,body,nonce});}
+           const path='/wp-json/wp/v2/pages/55875?context=edit';
+           const read=async()=>{const r=await request(path);assert.equal(r.status,200,'Page read failed');return r.body;};
+           const oldPrice='<del class="dns-original-price" style="display:block;color:#6B7280;font-size:.875rem;line-height:1.25rem;font-weight:400;text-decoration:line-through;">499.000đ / tên miền / năm</del>';
+           const hero='<div class="hero-price">', card='<div class="price" data-unit-price="199000">';
+           const p=await read();assert.equal(p.id,55875);assert.equal(p.slug,'dns-shield');assert.equal(p.status,'publish');assert.equal(p.acf.action,'PublicPage');assert.equal(p.acf.key,'dns-shield');
+           assert.equal(typeof p.content.raw,'string');assert.ok(p.content.raw.includes('esc-dns-shield'));assert.ok(p.content.raw.includes('199.000<sup>đ</sup>'));assert.ok(p.content.raw.includes('199.000đ'));
+           const base=p.content.raw.replaceAll(oldPrice,'');
+           for(const needle of [hero,card])assert.equal(base.split(needle).length,2,'Expected exactly one price location');
+           assert.ok((p.content.raw.match(/dns-original-price/g)||[]).length===0||p.content.raw===base.replace(hero,hero+oldPrice).replace(card,oldPrice+card),'Unexpected previous price markup');
+           const desired=base.replace(hero,hero+oldPrice).replace(card,oldPrice+card);
+           if(desired===p.content.raw){evidence.skipped_unchanged=1;}else{
+             const latest=await read();assert.equal(latest.modified,p.modified);assert.equal(latest.content.raw,p.content.raw);
+             const r=await request(path,{content:desired});assert.equal(r.status,200,'Content update failed');evidence.changed=1;save();
+           }
+           const checked=await read();assert.equal(checked.content.raw,desired,'Content readback mismatch');assert.equal(checked.content.raw.replaceAll(oldPrice,''),base,'Unexpected content diff');assert.deepEqual(checked.acf,p.acf);assert.equal(checked.title.raw,p.title.raw);assert.equal(checked.status,p.status);assert.equal(checked.slug,p.slug);assert.equal(checked.excerpt.raw,p.excerpt.raw);assert.equal(checked.excerpt.protected,p.excerpt.protected);
+           evidence.checks={readback:'PASS',unchangedOtherContent:true,unchangedACF:true,unchangedPriceCalculation:true,locations:2};evidence.status='CMS_UPDATED';save();console.log('PRICE_CMS '+JSON.stringify(evidence));
+          }catch(e){evidence.status='PARTIAL';evidence.error=String(e.message).slice(0,350);save();console.log('PRICE_CMS '+JSON.stringify(evidence));throw new Error(evidence.error);}
+          finally{await browser.close();}
+          DNS_SCRIPT
+          node --check dns-shield-price-display.mjs
+          node dns-shield-price-display.mjs
+      - name: Trigger existing production Build Website
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/wordpress-build-trigger-e2e.mjs | tee dns-shield-price-display-evidence/build.log
+          grep -q 'WORDPRESS_DIRECT_QA_PASS' dns-shield-price-display-evidence/build.log || { echo 'Build accepted but no verified direct completion; inspect production run before QA'; exit 1; }
+      - name: Verify price display in production
+        shell: bash
+        run: |
+          cat > dns-price-qa.mjs <<'QA'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {writeFileSync} from 'node:fs';
+          const url='https://esc.vn/dns-shield',dir='dns-shield-price-display-evidence';
+          const browser=await chromium.launch();const p=await browser.newPage();
+          const evidence={url,checks:{}};
+          const save=()=>writeFileSync(dir+'/live.json',JSON.stringify(evidence,null,2));
+          try{
+            let ready=false;const deadline=Date.now()+120000;
+            while(Date.now()<deadline){const r=await p.request.get(url,{timeout:15000});const html=await r.text();ready=r.ok()&&html.includes('dns-original-price')&&html.includes('499.000');console.log('READINESS '+JSON.stringify({status:r.status(),ready}));if(ready)break;await new Promise(r=>setTimeout(r,5000));}
+            assert.ok(ready,'DEPLOY_TIMEOUT: price marker missing');evidence.checks.deploy='DEPLOY_READY';
+            for(const [w,h] of [[1440,900],[390,844]]){
+              await p.setViewportSize({width:w,height:h});const r=await p.goto(url,{waitUntil:'domcontentloaded',timeout:30000});assert.equal(r.status(),200);await p.evaluate(()=>document.fonts.ready);
+              const root=p.locator('.esc-dns-shield');
+              assert.equal(await root.locator('del.dns-original-price').count(),2);
+              for(const s of ['.hero-price del.dns-original-price','#bang-gia del.dns-original-price']){
+                const old=root.locator(s);assert.ok(await old.isVisible());assert.equal((await old.innerText()).trim(),'499.000đ / tên miền / năm');assert.match(await old.evaluate(e=>getComputedStyle(e).textDecorationLine),/line-through/);
+              }
+              assert.match(await root.locator('.hero-price strong').innerText(),/199\.000/);
+              assert.equal(await root.locator('.price').getAttribute('data-unit-price'),'199000');
+              assert.match(await root.locator('.price').innerText(),/199\.000/);
+              const qty=root.locator('#domain-count');await qty.fill('2');assert.equal(await root.locator('#total-price').innerText(),'398.000đ');await qty.fill('1');assert.equal(await root.locator('#total-price').innerText(),'199.000đ');
+              assert.equal(await root.locator('.faq details').count(),8);assert.equal(await root.locator('#registration-form').count(),1);
+              assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Horizontal overflow '+w);
+              await root.locator('.hero-price').screenshot({path:dir+'/hero-'+w+'.png'});await root.locator('#bang-gia .pricing').screenshot({path:dir+'/pricing-'+w+'.png'});
+              evidence.checks[w]='PASS';
+            }
+            evidence.status='QA_PASS';save();console.log('PRICE_QA '+JSON.stringify(evidence));
+          }catch(e){evidence.status='QA_FAILED';evidence.error=String(e.message).slice(0,350);save();throw e;}finally{await browser.close();}
+          QA
+          node --check dns-price-qa.mjs
+          node dns-price-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-price-display-evidence
+          path: dns-shield-price-display-evidence/
+          if-no-files-found: warn
+          retention-days: 7

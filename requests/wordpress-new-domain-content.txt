@@ -1,0 +1,13 @@
+slug=ten-mien-moi
+retry=read-schema
+repair=header-row
+retry=insert-code
+retry=search-table
+retry=editor-control
+retry=esc-table-dialog
+retry=searchbox-ready
+retry=editor-content
+retry=publish-navigation
+retry=audit-duplicates
+retry=recover-page
+retry=cleanup-before-slug

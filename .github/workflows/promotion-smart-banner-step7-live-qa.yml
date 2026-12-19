@@ -1,0 +1,64 @@
+name: Smart Promotion Banner Step 7 Production QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promotion-smart-banner-step7-live-qa.yml'
+      - 'scripts/promotion-smart-banner-step7-live-qa.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: smart-promotion-step7-production-qa
+  cancel-in-progress: true
+
+jobs:
+  live-qa:
+    name: Verify exact deployed SHA and production UX
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify QA script syntax and intended release
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/promotion-smart-banner-step7-live-qa.mjs
+          grep -Fq '247d8165a0d8c58bbf738c5dcea525808717dddf' scripts/promotion-smart-banner-step7-live-qa.mjs
+          grep -Fq '48716645924' scripts/promotion-smart-banner-step7-live-qa.mjs
+
+      - name: Check readonly WordPress access
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+
+      - name: Use Chromium provided by official image
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+
+      - name: Read authoritative build, release marker, CMS and browser QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/promotion-smart-banner-step7-live-qa.mjs
+
+      - name: Upload production QA evidence (public screenshots only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-promotion-step7-production-${{ github.run_id }}
+          path: smart-promotion-step7-evidence/
+          if-no-files-found: warn
+          retention-days: 7

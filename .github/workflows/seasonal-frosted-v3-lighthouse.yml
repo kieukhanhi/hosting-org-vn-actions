@@ -1,0 +1,40 @@
+name: Frosted V3 Lighthouse baseline
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-frosted-v3-lighthouse.yml']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      matrix:
+        form: [desktop, mobile]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0 lighthouse@12.8.2
+      - name: Record baseline on public homepage
+        shell: bash
+        env:
+          FORM: ${{ matrix.form }}
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(node -e "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())")"
+          mkdir -p lighthouse
+          flags=()
+          if [ "$FORM" = desktop ]; then flags+=(--preset=desktop); fi
+          ./node_modules/.bin/lighthouse https://esc.vn/ --output=json --output-path="lighthouse/before-$FORM.json" --only-categories=performance,accessibility,best-practices,seo --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" "${flags[@]}"
+          node -e "const j=require('./lighthouse/before-'+process.env.FORM+'.json');console.log('BASELINE '+process.env.FORM+' '+JSON.stringify(Object.fromEntries(Object.entries(j.categories).map(([k,v])=>[k,v.score*100]))))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frosted-v3-before-${{ matrix.form }}
+          path: lighthouse/
+          retention-days: 7

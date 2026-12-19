@@ -1,0 +1,1 @@
+Deploy approved PHP-only HMAC scoped readiness check from 827ab420794b7b32547512fcea1c9d3febd08438. No scope switch or site build.

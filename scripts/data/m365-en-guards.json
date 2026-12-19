@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source_page_sha256": "04314870ece9cbe087f50fe0e807b57955e52ef4eed2cfb7605fcbb66706a8be",
+  "target_page_sha256": "6f12a50d844d68ddfba8c0d8024014380932dd1b2837a367be21e823ac03048f",
+  "source_table_sha256": "c0ce927259fa097706108892393b2b4972c5084029195b2ee59fc6a319dd3d32",
+  "expected_target_table_sha256": null,
+  "products": [
+    {
+      "source_id": 1005,
+      "expected_source_sha256": "5b4608fd750b06e5a65c8cba38a52e6baf6c9a17e1daa3da11d21152cc667991"
+    },
+    {
+      "source_id": 1006,
+      "expected_source_sha256": "9e10314d66f6b6de3b88f4c5bc76c10b2fd35e1fe1a8d923b5728a6b8e854b61"
+    },
+    {
+      "source_id": 1007,
+      "expected_source_sha256": "4fd695e875bce8c76bf8fe84c1e49f18a53b4278d51919f28c466ef03f087ffd"
+    },
+    {
+      "source_id": 1008,
+      "expected_source_sha256": "8cbba9e56039a288dbf456bc458856e7c89cb2889d6da4ed69d0ad82f91b88b2"
+    }
+  ],
+  "import_recovery": {
+    "table_id": "microsoft365_133",
+    "public_sha256": "02ebe1a1f7e21e224d5b0782fca80bf829df5206c644b6b687f7c3b1049b3923",
+    "run_id": 46798041773
+  },
+  "ready_page_sha256": "91a5598be5e40be43bf7a6ca3214ebf966a228fb702e270d9a728139c6275b23"
+}

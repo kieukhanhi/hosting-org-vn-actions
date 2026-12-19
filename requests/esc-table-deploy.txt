@@ -1,0 +1,1 @@
+Phát hành ESC Table: API Không sử dụng khóa cả hai checkbox Product/Post, bỏ tích cũ, Save Changes gửi null, PHP xóa hợp đồng phụ thuộc cũ và REST không trả meta.mini khi API trống. Source ngocnhanvo/escvn-php master e07ce47cd68c75b365f219189ca9e470a7b4fd11; PHP CI #50100075415 PASS. Chỉ phát hành PHP ESC Table; giữ Mini Build production OFF. 17/12/2026.

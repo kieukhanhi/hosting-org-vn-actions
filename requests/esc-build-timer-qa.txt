@@ -1,0 +1,3 @@
+source_sha=6758eb2503c17dfea191c87e04598e70ba8dfac0
+purpose=browser-verify-frozen-terminal-clock
+mode=NO_DEPLOY

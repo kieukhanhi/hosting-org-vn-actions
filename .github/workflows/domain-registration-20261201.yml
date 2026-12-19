@@ -1,0 +1,74 @@
+name: Update ESC domain registration article
+on:
+  push:
+    branches: [main]
+    paths: ['requests/domain-registration-20261201.txt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: esc-domain-registration-20261201
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 55
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Validate scope and install Playwright
+        run: |
+          grep -Fx 'scope=single-post-content' requests/domain-registration-20261201.txt
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/domain-registration-20261201.mjs
+      - name: Update exactly one WordPress post
+        run: node scripts/domain-registration-20261201.mjs apply
+      - name: Trigger existing WordPress production build
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > article-evidence/dispatch-after.txt
+          node scripts/wordpress-build-trigger-e2e.mjs
+      - name: Lock production dispatch and wait for deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
+          def get(path):
+              with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=30) as r:
+                  return json.load(r)
+          after=open('article-evidence/dispatch-after.txt').read().strip()
+          for i in range(30):
+              runs=[r for r in get('/workflows/deploy.yml/runs?event=repository_dispatch&per_page=20')['workflow_runs'] if r['created_at']>=after]
+              if len(runs)>1: raise RuntimeError('Ambiguous production dispatch')
+              if runs: break
+              time.sleep(5)
+          else: raise RuntimeError('No matching production dispatch')
+          run=runs[0]
+          print('DEPLOY_RUN_ID',run['id'],flush=True)
+          open('article-evidence/deploy-run.json','w').write(json.dumps({'id':run['id'],'url':run['html_url']}))
+          for i in range(210):
+              r=get('/runs/'+str(run['id']))
+              if r['status']=='completed':
+                  if r['conclusion']!='success': raise RuntimeError('Production deploy '+str(r['conclusion']))
+                  print('BUILD_DEPLOY_SUCCESS',flush=True)
+                  break
+              time.sleep(10)
+          else: raise RuntimeError('Production deploy timeout')
+          PY
+      - name: Desktop mobile and link QA
+        run: node scripts/domain-registration-20261201.mjs qa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: article-evidence
+          path: article-evidence/
+          retention-days: 30

@@ -1,0 +1,29 @@
+name: Seasonal public verify
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-public-verify.yml'
+      - '.github/scripts/seasonal-public-verify.mjs'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify Seasonal Theme on public ESC
+        run: node .github/scripts/seasonal-public-verify.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-public-check
+          path: seasonal-public-check.png
+          retention-days: 7

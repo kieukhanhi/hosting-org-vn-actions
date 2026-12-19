@@ -1,0 +1,73 @@
+name: Trigger WordPress Build Website on VPS Hub
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'requests/wordpress-build-e2e.txt'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: escvn-actions-wordpress-build-e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+
+    steps:
+      - name: Checkout Actions Hub
+        uses: actions/checkout@v4
+
+      - name: Validate WordPress secrets
+        shell: bash
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_URL"
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Use preinstalled Chromium with matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+
+      - name: Record dispatch window
+        shell: bash
+        run: echo "DISPATCH_AFTER_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
+      - name: Trigger Build Website through WordPress
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          WP_BUILD_FORCE: '1' # Build ngoại lệ qua chính công cụ WordPress khi không có thay đổi CMS
+        run: node scripts/wordpress-build-trigger-e2e.mjs
+
+      - name: Record accepted VPS build request (not deploy success)
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '### WordPress Build Website -> VPS Build Hub'
+            echo 'Authenticated WordPress Build Website request accepted.'
+            echo 'This job does not claim build or production deployment succeeded.'
+            echo 'The destination production workflow is webnvnesc/vps-buildweb/.github/workflows/build-esc.yml.'
+            echo 'Verify the matching repository_dispatch run, signed activation and production smoke there.'
+          } >> "$GITHUB_STEP_SUMMARY"

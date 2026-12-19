@@ -1,0 +1,97 @@
+name: Refine DNS Shield pricing section
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-card-refine.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Remove DNS Shield calculator only
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > dns-shield-card-refine.mjs <<'DNS_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn';
+          const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+          assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD,'WordPress credentials unavailable');
+          assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST,'Wrong host');
+          const payload=null;
+          const dir='dns-shield-card-refine-evidence';mkdirSync(dir,{recursive:true});
+          const evidence={scope:'WRITE_SCOPE: Page 55875 content only; remove calculator; no build',changed:0,skipped_unchanged:0,temporary_created:0,cleanup_remaining:0,checks:{}};
+          const save=()=>writeFileSync(dir+'/result.json',JSON.stringify(evidence,null,2));
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage();
+          let id=55875;
+          try{
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);
+            await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            const loginText=await page.locator('#loginform').innerText();
+            const m=loginText.match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+            if(m){const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count(),'Unsupported login verification');await f.fill(String(m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]- +m[3]:+m[1]* +m[3]));}
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);assert.ok(!page.url().includes('wp-login.php'),'WP login failed');
+           const nonce=await page.evaluate(async()=>{const r=await fetch('/wp-admin/admin-ajax.php?action=rest-nonce',{credentials:'same-origin',cache:'no-store'});return r.ok?(await r.text()).trim():'';});
+           assert.match(nonce,/^[a-f0-9]{10}$/,'REST nonce unavailable');
+           async function request(path,body){return page.evaluate(async({path,body,nonce})=>{const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':nonce,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json().catch(()=>null),pages:Number(r.headers.get('X-WP-TotalPages')||1)};},{path,body,nonce});}
+           const path='/wp-json/wp/v2/pages/55875?context=edit';
+           const read=async()=>{const r=await request(path);assert.equal(r.status,200,'Page read failed');return r.body;};
+           const p=await read();assert.equal(p.id,55875);assert.equal(p.slug,'dns-shield');assert.equal(p.status,'publish');assert.equal(p.acf.action,'PublicPage');assert.equal(p.acf.key,'dns-shield');
+           const raw=p.content.raw, count=(s,n)=>s.split(n).length-1;
+           const expected='[table id=dnsshield_00 /]';
+           assert.equal(count(raw,expected),1);
+           const start=raw.indexOf('<div class="price-info">');
+           const end=raw.indexOf('</section>',start);
+           assert.ok(start>raw.indexOf('id="bang-gia"')&&end>start&&end<raw.indexOf('id="quy-trinh"'),'Pricing section boundary mismatch');
+           const oldColumn=raw.slice(start,end);
+           assert.ok(oldColumn.includes('Chọn số tên miền cần bảo vệ')&&oldColumn.includes('id="domain-count"')&&oldColumn.includes('id="total-price"')&&oldColumn.includes('class="need-help"'));
+           assert.ok(oldColumn.trim().endsWith('</div></div></div>'),'Unexpected pricing closing tags');
+           assert.equal(count(raw,'<div class="price-area">'),1);
+           let desired=(raw.slice(0,start)+'</div></div>'+raw.slice(end)).replace('<div class="price-area">','<div class="price-area-single">');
+           const lines=desired.split('\n');
+           const qty=lines.findIndex(x=>x.startsWith("const qty=$('#domain-count')"));
+           assert.ok(qty>=0&&lines[qty+1].startsWith('function calculate()')&&lines[qty+2].startsWith('if(Number.isSafeInteger(price)')&&lines[qty+3].startsWith("qty.addEventListener('input',calculate)"),'Unexpected calculator script');
+           const hero=lines[qty+2];
+           lines.splice(qty,4,"const card=document.querySelector('[data-dns-shield-unit-price]'),price=Number(card?.dataset.dnsShieldUnitPrice),money=n=>new Intl.NumberFormat('vi-VN').format(n)+'đ';",hero);
+           desired=lines.join('\n');
+           const inspect=async html=>page.evaluate(s=>{const d=new DOMParser().parseFromString(s,'text/html');const script=d.querySelector('script')?.textContent||'';let syntax=true;try{new Function(script);}catch{syntax=false;}return {table:d.querySelectorAll('.tablepress-preview-wrap[data-table-id="dnsshield_00"]').length,inside:!!d.querySelector('#bang-gia .price-area-single .tablepress-preview-wrap[data-table-id="dnsshield_00"]'),calculator:d.querySelectorAll('#domain-count,#total-price,.price-info').length,faq:d.querySelectorAll('.faq details').length,form:d.querySelectorAll('#registration-form').length,hero:d.querySelectorAll('.hero-price').length,demo:d.querySelectorAll('[data-mode]').length,crumb:d.querySelector('.crumb')?.textContent,syntax,ids:[...d.querySelectorAll('section[id]')].map(x=>x.id)};},html);
+           const before=await inspect(raw),target=await inspect(desired);
+           assert.equal(target.table,1);assert.equal(target.inside,true);assert.equal(target.calculator,0);assert.equal(target.faq,before.faq);assert.equal(target.form,before.form);assert.equal(target.hero,before.hero);assert.equal(target.demo,before.demo);assert.equal(target.crumb,before.crumb);assert.equal(target.syntax,true);assert.deepEqual(target.ids,before.ids);
+           const latest=await read();assert.equal(latest.content.raw,raw);assert.deepEqual(latest.acf,p.acf);
+           const result=await request(path,{content:desired});assert.equal(result.status,200,'Page update HTTP '+result.status);evidence.changed=1;save();
+           const checked=await read();assert.equal(checked.content.raw,desired);assert.deepEqual(checked.acf,p.acf);assert.equal(checked.slug,p.slug);assert.equal(checked.status,p.status);assert.equal(checked.title.raw,p.title.raw);assert.equal(checked.yoast_head_json?.title,p.yoast_head_json?.title);assert.equal(checked.yoast_head_json?.description,p.yoast_head_json?.description);
+           const actual=await inspect(checked.content.raw);assert.deepEqual(actual,target);
+           evidence.checks={before,target,readback:actual,exactReadback:true};evidence.status='CMS_PASS';save();console.log('DNS_REFINE '+JSON.stringify(evidence));
+          }catch(e){evidence.status='PARTIAL';evidence.error=String(e.message).slice(0,400);save();console.log('DNS_REFINE '+JSON.stringify(evidence));throw new Error(evidence.error);}
+          finally{await browser.close();}
+          DNS_SCRIPT
+          node --check dns-shield-card-refine.mjs
+          node dns-shield-card-refine.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-card-refine-evidence
+          path: dns-shield-card-refine-evidence/
+          retention-days: 7

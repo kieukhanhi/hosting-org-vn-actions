@@ -1,0 +1,75 @@
+reason=CV Builder click-to-deselect must work on outside-of-iframe and covered canvas regions, not only inside Builder root (2026-10-16)
+source_repo=ngocnhanvo/escvn-astro
+source_branch=github
+source_head=4a732839d47a4a5b0d6468e70822b8e7ed3ed041
+root_cause=Chromium QA recorded empty iframe pointer trace for click blank outside rendered resume; contextual pencil stays focused in iframe
+change=attach capture-phase click dismissal to top-level document rather than only Builder root, keeping iframe interactions intact
+checks=unit-tests;astro-check;build;SSR-smoke
+
+2026-10-16 user-upload QA: check src/lib/cvstudio/cvUserUpload.ts tests, Astro route build and compile on escvn-astro@github SHA 389387fc08c3193f3d723f2b8b765525b2524746. Do not deploy to production before tests pass.
+
+Rerun 2026-10-16: test harness fix for jsdom File.arrayBuffer; Astro github SHA 5eb5e1ca5dde6233efc2dc75057a93c68bb85f15.
+
+Final 2026-10-16 user CV upload QA: escvn-astro@github b118a020e5977db2e902599eab800b3c5105a613, includes safe HTML preview and strict ZIP asset/executable checks. Validate unit, Astro, full build before production.
+
+CV Gallery pagination QA 2026-10-16: test server-side 12/card pages, URL navigation, numbers and existing Builder; escvn-astro@github c1741c097a604edfe4096c9c5a1363721a42e942. Do not promote if tests fail.
+
+2026-10-16 CV gallery scroll stabilization QA: ref cfc623a0792dbafeb0d017ed16aa8fe478213585 (github). Keep grid/pager stable during API loading, prevent footer flash when paging. Verify unit, Astro check and build before merge.
+
+2026-10-16 ESC CV upload criteria modal + readonly sanitized .html/.htm acceptance, source Astro github 4a660863fb1c2c491d88c2e0a4da42e6b074721a. Verify Astro unit tests, TypeScript, build, WP-owned upload_button copy, guide URL. Do not merge until PASS.
+
+2026-10-16 final ESC CV upload guide QA: WP new row in cvstudio_02 verified via Actions 38905464722 (39 entries), guide published post 55473. Astro source github 4a660863fb1c2c491d88c2e0a4da42e6b074721a. Verify full build and WP-owned row before production merge.
+
+2026-10-16: QA WordPress escaped HTML code fixes; escvn-astro github ddda5c87cfcdfa052929d3b68d04bd2a4267a5d9. WordPress guide post 55473 has &lt;img escaped correctly, Astro getData must preserve it under <pre>/<code> through set:html. Run unit, types, build and SSR smoke.
+
+2026-10-16: CV Studio upload diagnostics QA github d5376ed926e2851d354aa8295abfa54dbabf0150: errors per file and line, explicit confirmation before read-only Builder, retry without storing rejected file, copy report. Run unit/types/full build; do not deploy on failure.
+
+2026-10-17: CV Builder contextual ellipsis hover fix Astro github 04dee526b931b806c6811cc0811d1bdc1907fbed. Hover section container/heading to show section control, retain row button when crossing whitespace, blank pointerdown still dismisses. Unit tests and full Astro build required before promotion.
+
+2026-10-17: Final generic CV hover fix Astro github 0872e29b6c11866842c5b18455221ff30479358e. Unit tests cover semantic section, AI-generated headed DIV, gap-safe mouse journey, blank click dismiss. New Chromium QA in escvn-actions/scripts/cvstudio-section-hover-qa.mjs. Run dev build/check before merge.
+
+2026-10-17: Follow-up QA CV hover; priority fixes headed DIV new section hover stuck on old row due transit corridor. Astro github 41e1cc1008d33a3b261b731b4c6dddd12cad1cc7; exact reproduction Chromium run 38972208494, unit regression test added. Verify full unit/check/build before merge.
+
+2026-10-17: Chromium 38973280925 found same-section heading preempts row while pointer travels to ⋯. Fix Astro github 4429631980b6eafe42020744325dbe6ec6c4cb23: retain previous row on same section, switch only for different section. Added unit regression; run unit/check/build, then browser QA.
+
+2026-10-17: CV Builder selected text should show only pencil until clicked; preserve selection and partial color/size/link edits. Astro github 28f06136b191851ac227750663b09cfcb40f4ad9; cvTextToolbar.ts/test.ts only. Verify unit, Astro check, build before merge and FTP.
+
+2026-10-17: Retry CV selection pencil QA after fixing post-format collapse to compact icon. Astro github 997edb11087120fc2789acbd5d64a55e24110b42; unit previously 171/172, now rerun unit/type/build before merge.
+
+2026-10-17 CV Studio menu Tải CV close on click outside: Astro github 1ad7a15a7774def0a7f43f719435bd94b9fbb515; binds parent document, CV iframe doc, Escape; keeps menu open when clicking within menu. Files only builder.astro + cvExportMenu.ts + test. Verify unit, Astro check, build before merging.
+
+2026-10-17: CV Studio new FTPS publish UI, remove mock Member login; Astro github 6060da7444ad84d2610d1112dc6db1f076b74597. PHP backend c39660ae56 QA SUCCESS 38981001021. Verify unit/check/build with updated FTPS page contract before merge.
+
+2026-10-17 ESC CV Studio AI prompt copy QA: escvn-astro github SHA 6b21abb4e6ac28a508ba734d07719f298537feb0. Verify full uploaded ESC CV v1 11-section prompt, copy button, clipboard handler, unit tests, Astro check and build before master merge.
+
+2026-10-17 CV FTPS form UX validation: verify ngocnhanvo/escvn-astro github 73af1e0c572a4961aed672a622f55b5c0e6bffec. Adds password visibility toggle, ignores backdrop clicks, ownership-gated submit, precise hostname and static HTML preflight; run unit, Astro check, full build and SSR smoke before production.
+2026-10-17 CV publish form QA rerun: corrected Lucide EyeOff hidden TS type in escvn-astro github becfa6548fabaf0e2d58a2860d7253bdd0d01f59. Prior #39001623947 passed unit but Astro guard rejected icon hidden prop; run full verify before merge.
+2026-10-17 rerun ESC FTPS form QA after WordPress MU backup incident recovery PASS #39001942485. Source escvn-astro github becfa6548fabaf0e2d58a2860d7253bdd0d01f59. Previous build failed because temporary admin.esc.vn WordPress critical error, not Astro compile. Recheck full build, unit and SSR.
+
+2026-10-17 ESC CV FTPS publish HTML static validation fix QA: verify escvn-astro github 29e4666781e77c2a0093d64b15247391ad57de62. Mocked Chromium QA #39002610736 found content= attribute was incorrectly classified as on* JavaScript handler. Update regex word boundary; run unit, Astro check, full build and SSR smoke. Backend php source 95ee25f88a153506f40c8b8d34084007ac1c58b4.
+
+2026-10-17 FTPS one-domain auto-host QA: verify escvn-astro github 5acf360ac51a35ca0f7407d6bbe78e10a17198c7. Auto derive ftp.<domain>, optional advanced hostname override, don't send duplicate domain, preserve secure checks; unit test, Astro diagnostics, full build and SSR smoke. PHP backend classifier master 5fc19420232d0bb4dd3abeb2054a7049e9e9c311.
+
+2026-10-17 FTPS trust-on-first-use UI QA: validate escvn-astro/github e8bf3f10720b4316078d5d79a21d7b7097b8c363. Certificate-only signed ticket request (no password), display SHA-256 fingerprint, explicit user checkbox, 5-minute proof, reject unchecked/mismatched state; default strict CA still active. WordPress backend cert flow deployed #39008015959 PASS. Unit, Astro, full build, SSR smoke before merge.
+
+2026-10-17 CV published Vietnamese mojibake fix (UTF-8 meta charset): Astro github 0697d60cda2e6a953a7063d180f70d58751fa7f5. Shared renderCv now injects canonical <meta charset="utf-8"> first in <head> for all standalone CV exports and removes conflicting charset declarations, prevents Windows-1252 guessing on customer's static host. Preserves srcdoc editor, CSP, inline styles, HTML safety. Verify vitest renderer and cvExport, astro check, full build and SSR smoke before production. No FTP credentials / actual upload in tests.
+
+2026-10-17: Verify CV Studio FTPS stepwise consent UX; Astro source github fa9e1497148d4c1e7a24ffe8d520fabc8fc94ae3. Remove duplicate ownership checkbox; only fingerprint confirmation inside certificate details combines consent to publish and hosting ownership; disable cert inspect without valid domain, disable final submit until certificate inspected/confirmed AND all FTP fields valid; reset expired/changed host consent, discard stale preflight responses. Validate CV unit tests, astro check, full build, SSR smoke, no FTP calls.
+
+2026-10-17 CV Studio optional blank CV URL path (intentional hosting root index.html). Astro github 7d284e7f11dab94934c3b32e7d4ff9c84f6bfcfe. Warning identifies exact public_html/index.html destination, requires separate explicit root overwrite confirmation; root confirmation reset on slug/root/domain edit. Existing nested folder path remains default. Validate unit tests, Astro check, build SSR/smoke. Gateway Windows EXE pending user upgrade and therefore root-mode must not be used for real hosting until updated. No FTP credentials.
+
+2026-10-18 CV Studio request FTPS account support QA: new form on escvn-astro@github, Member tab removed, WordPress esc-cv-ftp-support.php on escvn-php@master. Verify PHP lint and offline regression, Vitest including cvFtpSupportForm.test.ts, Astro check, full build; NO FTP deploy or real support emails in QA.
+
+2026-10-18 re-run CV FTP support QA after updating expected Builder contract: require support form/open action, forbid removed Member option. Astro@github ffdc7924ec0e8b51c977e6acbe9cb98a89a83281; backend@master ae093294c9a3392daf5bd41cc707d2b9d2ee5a49. Build/test only, NO FTP or live emails.
+
+2026-10-19: Hotfix PDF public FTPS validation on escvn-astro@github d1f0a836d2809bbb54bb57a5b39af8f63013d3dd. Previously incorrectly escaped filename regex /\\.pdf$/ caused legitimate 1.7MB Vietnamese PDF uploads to be rejected after cert confirmation. New cvPublishPdfFileError helper and unit tests for Unicode filename, 4 MB boundary, wrong extensions. Verify unit, full Astro check/build and SSR smoke before merging to production. Backend escvn-php master 6363dc8d3cb39424740f416d7867ed00d2da850c unchanged.
+
+2026-10-19 ESC CV unified publishing: Astro github da26ee92ba565cc81dc03a822365ef8b639ebc8b, backend escvn-php master 9d7432f2cef632851e9133ef1abd23b3e5fc6ce5. Allow readonly uploaded PNG JPEG WebP to publish on signed FTPS as responsive index.html; preserve PDF and editable HTML. Run unit tests, Astro diagnostic, full build and SSR smoke. No real customer FTPS uploads.
+
+2026-10-19 ESC CV Studio visual parity hotfix on Astro github 3382c1749cc2b078b81739f6bae892ac1e516030: capture actual Builder iframe layout to same canvas for PNG and PDF, hide editor overlays in export clone, preserve non-A4 M80 page ratio in PDF instead of A4 letterboxing. Run unit tests, static type diagnostic, build and SSR smoke on development branch. No production deploy until QA passes.
+
+2026-10-19 ESC CV M80 export fix: Astro github 6ba4f4bbe6d45658cfee8021b466f5e34b9eddb3. Replaces inaccurate html2canvas native CSS Grid painting with browser-native same-origin SVG foreignObject raster, preserving the actual Builder layout; fallback to html2canvas for unsupported clients. Verify unit, TS, SSR/build, no production deploy yet.
+
+2026-10-19 ESC CV Studio preview UX: Astro github ead8d4005d483ec31a672b14c0fc64ce3d0a8777. Rename PDF/PNG download actions to open in new tab; native browser PDF/image viewer via local object URLs, preopen tab synchronously to avoid popup blockers. Keep source ZIP download unchanged; validate Vitest, Astro check, build SSR. No production deploy until QA.
+
+2026-11-25 Member cart TEST integration QA: source_repo=ngocnhanvo/escvn-astro, branch=github, head=0e96c13ebd7d13927f199740487affed83986e38. Validate Astro syntax, unit tests, build-git and SSR smoke. No production deploy, no order.

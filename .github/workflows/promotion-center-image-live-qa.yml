@@ -1,0 +1,40 @@
+name: Promotion Center image live QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-image-live-qa.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate image QA request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'page=/khuyen-mai' requests/promotion-center-image-live-qa.txt
+          grep -Fqx 'promotion_id=christmas-2026' requests/promotion-center-image-live-qa.txt
+          grep -Fqx 'source_sha=9064af9f84c53616a7b3c42f6208ae3faaa484c5' requests/promotion-center-image-live-qa.txt
+          node --check scripts/promotion-center-image-live-qa.mjs
+      - name: Install Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify live promotion banner image
+        run: node scripts/promotion-center-image-live-qa.mjs
+      - name: Upload image evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-center-image-live-${{ github.run_id }}
+          path: promotion-image-live-evidence/
+          if-no-files-found: warn
+          retention-days: 7

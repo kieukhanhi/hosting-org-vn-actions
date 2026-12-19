@@ -1,0 +1,71 @@
+name: Seasonal Theme H06 Scheduler QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-theme-h06-qa.yml'
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: fb4cf4ed85aa6a4267e055ae994f53479e3432e4
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: 8a5cb5f5fb46bac7765a19f23ec53299936fa924
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: astro
+          persist-credentials: false
+      - name: PHP scheduler and build bridge regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l php/wp-content/mu-plugins/esc-buildhub-direct.php
+          php -l php/wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+          php -l php/wp-content/plugins/esc-visual-builder/includes/seasonal-scheduler.php
+          php -l php/wp-content/plugins/esc-visual-builder/includes/text-editor.php
+          php php/wp-content/plugins/esc-visual-builder/tests/site-config.test.php
+          php php/wp-content/plugins/esc-visual-builder/tests/seasonal-scheduler.test.php
+          php php/wp-content/plugins/esc-visual-builder/tests/seasonal-direct-build.test.php
+      - name: Static scheduler contract and zero public polling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          scheduler=Path('php/wp-content/plugins/esc-visual-builder/includes/seasonal-scheduler.php').read_text()
+          direct=Path('php/wp-content/mu-plugins/esc-buildhub-direct.php').read_text()
+          seasonal='\n'.join(
+              p.read_text() for p in [
+                  Path('astro/src/lib/seasonal/seasonalThemeEngine.mjs'),
+                  Path('astro/src/lib/seasonal/seasonalThemeTable.mjs'),
+                  Path('astro/src/lib/seasonal/christmasEffects.mjs'),
+                  Path('astro/src/astro/components/Seasonal/ChristmasEffect.astro'),
+              ]
+          )
+          assert 'wp_schedule_single_event' in scheduler
+          assert 'esc_direct_enqueue_system_build' in scheduler
+          assert 'emergency_off' in scheduler
+          assert 'missed_transition' in scheduler
+          assert 'fingerprint' in scheduler
+          assert "do_action('esc_direct_build_finished'" in direct
+          for forbidden in ('setInterval(', 'setTimeout(', 'fetch('):
+              assert forbidden not in seasonal, forbidden
+          print('H06_STATIC_CONTRACT_PASS no public polling/timer/fetch in seasonal runtime')
+          PY
+      - name: Astro boundary regression without build
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund vitest@3.1.4
+          printf 'export default {test:{environment:"node"}};\n' > vitest.h06.config.mjs
+          npx --no-install vitest run --config vitest.h06.config.mjs             astro/src/lib/seasonal/seasonalThemeEngine.test.mjs             astro/src/lib/seasonal/seasonalThemeTable.test.mjs

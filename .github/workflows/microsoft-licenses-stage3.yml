@@ -1,0 +1,99 @@
+name: ESC Microsoft Licenses Stage 3 CMS Apply
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/microsoft-licenses-stage3.yml'
+      - 'requests/microsoft-licenses-stage3.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-microsoft-licenses-stage3-cms
+  cancel-in-progress: false
+jobs:
+  microsoft-en-cms:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate stage, scope and pinned source hashes
+        id: scope
+        run: |
+          python3 - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          r=json.loads(Path('requests/microsoft-licenses-stage3.json').read_text())
+          required={'schema_version','request_id','mode','source_page_id','target_page_id','source_table_id','target_table_id','source_page_sha256','target_before_sha256','draft_sha256','faq_source_sha256','faq_english_payload_sha256'}
+          assert set(r)==required,'UNEXPECTED_REQUEST_SCHEMA'
+          assert r['schema_version']==1 and r['mode'] in ('plan','apply') and r['request_id'].startswith('microsoft-en-stage3-')
+          expected={'source_page_id':47204,'target_page_id':47206,'source_table_id':'banquyenmicrosoft_00','target_table_id':'banquyenmicrosoft_00_en',
+          'source_page_sha256':'c945b8938077e87d9e58e9ca1c0398da2b4be782303c4dc40bb95d96e7148f70',
+          'target_before_sha256':'808956c4c10c87d249d50fff42bbb157417e158c5594eeab5cbf80d5d6c13863',
+          'draft_sha256':'073e980df120e037a141d4eca127e52781b98f7c588927e8537de761ea178c1d',
+          'faq_source_sha256':'809fc60659a41956d7941fb7a167ee015d0f079e3b3fb60a9c106a797e5d52e2',
+          'faq_english_payload_sha256':'5488e88a6f8c70d184aa5288ba1639b0f9df46a74456c98c8a12764be0bc7cc6'}
+          assert all(r[k]==v for k,v in expected.items()),'REQUEST_SCOPE_OR_GUARD_CHANGED'
+          content=Path('scripts/data/microsoft-licenses-en-stage3.html').read_bytes()
+          assert hashlib.sha256(content).hexdigest()==r['draft_sha256'],'HTML_DRAFT_CHANGED'
+          faq=json.loads(Path('scripts/data/microsoft-licenses-faq-en-stage3.json').read_text())
+          canonical=json.dumps({k:faq[k] for k in ('title','fields','items')},ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
+          assert hashlib.sha256(canonical).hexdigest()==r['faq_english_payload_sha256'],'FAQ_TRANSLATION_CHANGED'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('mode='+r['mode']+'\n')
+          print('STAGE3_REQUEST_PASS mode='+r['mode']+' ONE_EN_PAGE_ONE_EN_TABLE_NO_VI_WRITES')
+          PY
+          python3 -m py_compile scripts/wordpress-microsoft-licenses-stage3.py scripts/wordpress-home-en-sync.py
+          node --check scripts/wordpress-microsoft-licenses-stage3.mjs
+      - name: Preflight and scoped public backup (no CMS writes)
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-microsoft-licenses-stage3.py --mode plan
+      - name: Install browser driver matching the existing Chromium image
+        if: steps.scope.outputs.mode == 'apply'
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Create only English ESC Table and read back
+        if: steps.scope.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-microsoft-licenses-stage3.py --mode apply-table
+      - name: Replace FAQ with WordPress native Insert Code, update only English Page
+        if: steps.scope.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/wordpress-microsoft-licenses-stage3.mjs apply
+      - name: Verify both WordPress Pages and the English ESC Table
+        if: steps.scope.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-microsoft-licenses-stage3.py --mode verify
+      - name: Upload public stage 3 evidence and rollback content
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-licenses-stage3-${{ github.run_id }}
+          path: artifacts/microsoft-licenses-stage3/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Remove ephemeral private table snapshots
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os,shutil
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'esc-microsoft-licenses-stage3'
+          if p.exists():shutil.rmtree(p)
+          print('STAGE3_PRIVATE_SNAPSHOTS_CLEANED')
+          PY

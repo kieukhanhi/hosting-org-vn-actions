@@ -1,0 +1,2 @@
+Inspect production LLM provider/model attempts after configured-only ESC Agent deployment
+source_sha=82bd8f8bbda2892500efc5beabfc786ae14519a1

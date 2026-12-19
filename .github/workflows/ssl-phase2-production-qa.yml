@@ -1,0 +1,22 @@
+name: Verify SSL phase two production
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase2-production-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify updated SSL descriptions on production
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase2-apply.mjs
+          node scripts/ssl-phase2-apply.mjs qa

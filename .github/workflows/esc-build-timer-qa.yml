@@ -1,0 +1,45 @@
+name: ESC Build Website frozen timer QA (NO DEPLOY)
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/esc-build-timer-browser-qa.mjs
+      - .github/workflows/esc-build-timer-qa.yml
+      - requests/esc-build-timer-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: PHP syntax and build status regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq && apt-get install -y -qq php-cli >/dev/null
+          php -l source/wp-content/plugins/github-trigger/vcs-build-trigger.php
+          php -l source/wp-content/mu-plugins/esc-buildhub-direct.php
+          php source/wp-content/plugins/github-trigger/tests/build-status-regression.php
+          php source/wp-content/mu-plugins/tests/esc-direct-latency-regression.php
+      - name: Install browser-matching driver and JQuery
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0 jquery@3.7.1
+      - name: Verify terminal timer and next build under repeated polling
+        run: node scripts/esc-build-timer-browser-qa.mjs

@@ -1,0 +1,5 @@
+request=ssl-selector-release-regression-20261203
+source=ngocnhanvo/escvn-astro@024c93b54a01ae676739a554d3fc89e1c866ea67
+build_run=47054747285
+mode=read-only
+checks=10-tables-33-products-60-references-category-and-details-member

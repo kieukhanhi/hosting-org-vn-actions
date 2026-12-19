@@ -1,0 +1,19 @@
+scope=cv-studio contextual section hover
+environment=production
+astro_master=762302e21649c08298afd67dff28be5e1c22b543
+ftp_run=38971741046 SUCCESS
+smoke_run=38971950449 SUCCESS
+checks=semantic section and headed DIV hover; field-to-ellipsis cursor path; blank click dismissal
+
+qa_followup=diagnose-headed-div-hover
+previous_run=38972028787 failed after section and pointer-corridor passed
+
+qa_followup=confirm-heading-priority-after-deploy
+astro_master=bdc81d3d748f9c318b72eb2e9a68de56dc39361b
+ftp=38972996305 PASS
+smoke=38973229046 PASS
+
+qa_final=own-vs-different-section-hover
+astro_master=24928c68dbfff3ed4ca6258e024329f963863d3c
+ftp=38973963794 SUCCESS
+smoke=38974169947 SUCCESS

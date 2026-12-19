@@ -1,0 +1,54 @@
+name: Verify SSL selector source
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ssl-selector-source-verify.yml'
+      - 'requests/ssl-selector-source-verify.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          path: source
+      - uses: pnpm/action-setup@v4
+        with: {version: 9}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install Astro dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Run full test suite including SSL selector
+        working-directory: source
+        run: pnpm test:run
+      - name: Check new component and selector types
+        working-directory: source
+        shell: bash
+        run: |
+          pnpm check > astro-check.log 2>&1 || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          report=re.sub(r'\x1b\[[0-9;]*m', '', Path('astro-check.log').read_text(errors='replace'))
+          paths=('src/astro/tablepress/Tongquanssl_01.astro','src/lib/ssl/sslSelector.ts','src/lib/ssl/sslSelector.test.ts','src/lib/ssl/sslSelectorBrowser.ts','src/astro/pages/PublicPage.astro','src/pages/esc-builder/preview/[pageId].astro')
+          problems=[]
+          for line in report.splitlines():
+            if ' - error ' in line and any(path in line for path in paths):
+              problems.append(line)
+          if problems:
+            print('\n'.join(problems)[:10000])
+            raise SystemExit('SSL_SELECTOR_TYPECHECK_FAIL')
+          print('SSL_SELECTOR_TYPECHECK_PASS')
+          PY

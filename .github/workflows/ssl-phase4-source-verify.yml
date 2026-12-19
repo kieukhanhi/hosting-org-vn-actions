@@ -1,0 +1,68 @@
+name: Verify SSL source contracts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase4-source-verify.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout production Astro source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          path: source
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install verified dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Check all ten SSL Product cards use the shared source contract
+        working-directory: source
+        shell: python
+        run: |
+          from pathlib import Path
+          names=['Geotrust_00','Sectigo_00','Digicert_00','Globalsign_00','Dvssl_00','Dvssl_01','Ovssl_00','Ovssl_01','Evssl_00','Evssl_01']
+          for name in names:
+              s=(Path('src/astro/tablepress')/(name+'.astro')).read_text()
+              assert 'sslCardAction(' in s and 'data-esc-ssl-product-id=' in s, name
+              assert 'data-esc-buy-now={action.registerEnabled ? true : undefined}' in s, name
+              assert '{action.label}' in s, name
+          assert Path('docs/ssl-data-contract.md').is_file()
+          print('SSL_SOURCE_CONTRACT_STATIC_PASS cards=10')
+      - name: Run complete Astro unit test suite
+        working-directory: source
+        run: pnpm test:run
+      - name: Run Astro check and reject SSL-specific errors
+        working-directory: source
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm check > astro-check.log 2>&1 || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          report=re.sub(r'\x1b\[[0-9;]*m','',Path('astro-check.log').read_text(errors='replace'))
+          failures=[]
+          for line in report.splitlines():
+            if ' - error ' not in line: continue
+            if 'src/lib/ssl/' in line or 'src/lib/wordpress/products/sslApiProjection.test.ts' in line or re.search(r'src/astro/tablepress/(Geotrust|Sectigo|Digicert|Globalsign|Dvssl|Ovssl|Evssl)_0[01]\.astro',line):
+              failures.append(line)
+          if failures:
+            print('\n'.join(failures)[:10000])
+            raise SystemExit('SSL_SOURCE_CHECK_FAILED')
+          print('SSL_SOURCE_CHECK_PASS no new SSL-specific diagnostics')
+          PY

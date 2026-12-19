@@ -1,0 +1,110 @@
+name: Promotion Center step 5 QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-step5-qa.txt']
+permissions:
+  contents: read
+concurrency:
+  group: esc-promotion-center-step5-qa
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Validate request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'astro=ngocnhanvo/escvn-astro@master' requests/promotion-center-step5-qa.txt
+          grep -Fqx 'php=ngocnhanvo/escvn-php@master' requests/promotion-center-step5-qa.txt
+      - name: Validate required secrets
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          test -n "$SOURCE_REPO_PAT"
+          test -n "$ENV_FILE"
+      - name: Checkout ESC Astro master
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: astro
+          persist-credentials: false
+      - name: Checkout ESC PHP master
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - name: Show revisions
+        shell: bash
+        run: |
+          echo "Astro: $(git -C astro rev-parse HEAD)"
+          echo "PHP:   $(git -C php rev-parse HEAD)"
+      - name: PHP syntax and Builder rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l php/wp-content/plugins/esc-visual-builder/includes/item-manager.php
+          php -l php/wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+          php -l php/wp-content/plugins/esc-visual-builder/includes/site-config.php
+          php php/wp-content/plugins/esc-visual-builder/tests/site-config.test.php
+      - name: Promotion Center source contract
+        working-directory: astro
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=src/astro/tablepress/Khuyenmai_00.astro
+          grep -Fq 'data-promotion-category-filter' "$file"
+          grep -Fq 'data-promotion-status-filter' "$file"
+          grep -Fq 'data-promotion-dialog' "$file"
+          grep -Fq 'data-promotion-dialog-image' "$file"
+          grep -Fq 'data-src={item.image.src}' "$file"
+          grep -Fq 'data-esc-builder-row={builder ? item.sourceRow : undefined}' "$file"
+          grep -Fq 'data-esc-builder-cell-row' "$file"
+          grep -Fq 'data-esc-builder-image-row' "$file"
+          grep -Fq "return 'hidden'" "$file"
+          grep -Fq "return 'unlimited'" "$file"
+          grep -Fq "return 'upcoming'" "$file"
+          grep -Fq "return 'expired'" "$file"
+          grep -Fq "return 'active'" "$file"
+          echo PROMOTION_STEP5_SOURCE_CONTRACT_PASS
+      - uses: pnpm/action-setup@v4
+        with: {version: 9}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: astro/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: astro
+        run: pnpm install --frozen-lockfile
+      - name: Create build environment
+        working-directory: astro
+        run: printf '%s\n' "${{ secrets.ENV_FILE }}" > .env
+      - name: Builder regression test
+        working-directory: astro
+        run: pnpm exec vitest run src/lib/wordpress/builderSectionDrafts.test.ts
+      - name: Astro diagnostics for Step 5 files
+        working-directory: astro
+        shell: bash
+        run: |
+          set +e
+          pnpm check 2>&1 | tee /tmp/astro-check.log
+          set -e
+          if grep -E 'src/astro/tablepress/Khuyenmai_00\.astro|src/lib/wordpress/builderSectionDrafts\.ts' /tmp/astro-check.log | grep -Fq ' - error '; then
+            echo '::error::Step 5 introduced Astro diagnostics.'
+            exit 1
+          fi
+          echo PROMOTION_STEP5_ASTRO_DIAGNOSTICS_PASS
+      - name: Build source without deploy
+        working-directory: astro
+        run: pnpm run build-git

@@ -1,0 +1,58 @@
+name: ESC Mini Build PHP QA (no deploy)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-mini-build-php-qa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout ESC WordPress
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - name: PHP syntax checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in \
+            php/wp-content/plugins/github-trigger/vcs-mini-events.php \
+            php/wp-content/plugins/github-trigger/vcs-hook.php \
+            php/wp-content/plugins/github-trigger/vcs-build-trigger.php \
+            php/wp-content/mu-plugins/esc-buildhub-direct.php \
+            php/wp-content/mu-plugins/esc-mini-build.php \
+            php/wp-content/mu-plugins/tests/esc-mini-queue-regression.php \
+            php/esc-mini-activate.php \
+            php/esc-mini-html-guard.php \
+            php/esc-mini-page-data-guard.php \
+            php/tests/esc-mini-html-guard.test.php \
+            php/unzip-v2.php \
+            php/tests/esc-mini-activate.test.php \
+            php/wp-content/plugins/github-trigger/tests/mini-events-regression.php; do
+              php -l "$file"
+          done
+      - name: Test concurrent CMS edits and revision ACK
+        run: |
+          php php/wp-content/plugins/github-trigger/tests/mini-events-regression.php
+          php php/wp-content/mu-plugins/tests/esc-mini-queue-regression.php
+          php php/tests/esc-mini-activate.test.php
+          php php/tests/esc-mini-html-guard.test.php
+      - name: PHP only; signed HTML, Page JSON, CMS ID scope and rollback
+        shell: bash
+        run: |
+          php -r "define('ABSPATH', '/'); require 'php/esc-mini-activate.php'; if (!function_exists('esc_mini_html_signed_ids') || !function_exists('esc_mini_all_post_ids_covered')) exit(1);"
+          echo 'ESC_SIGNED_HTML_JSON_ONLY_V5_QA=PASS'
+      - name: PHP only; no website build or deployment
+        run: echo 'ESC_MINI_PHP_QA=PASS'

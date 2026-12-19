@@ -1,0 +1,13 @@
+date=2026-10-19
+astro_branch=github
+astro_sha=3382c1749cc2b078b81739f6bae892ac1e516030
+intent=compare M80 live Builder screenshot vs exported PNG pixels and exported PDF aspect without modifying production or customer FTP
+retry=2026-10-19 syntax-fixed-browser-check-after-initial-script-failure
+probe=2026-10-19-M80-compare-html2canvas-clone-vs-builder-heading-border
+astro_github_sha=a14037cd1cab3d1c544d4b7e47a71f1e91249867
+retry=2026-10-19-native-browser-svg-raster-for-M80
+astro_github_sha=6ba4f4bbe6d45658cfee8021b466f5e34b9eddb3
+2026-10-19 CV open-in-new-tab QA on Astro github ead8d4005d483ec31a672b14c0fc64ce3d0a8777: PNG and PDF blob viewers, no automatic downloads, M80 pixel parity, PDF original page ratio.
+retry=2026-10-19-pdf-png-viewer-tabs-with-origin-local-blob-capture
+retry=2026-10-19-Xvfb-headful-Chromium-native-PDF-plugin-and-image-viewer
+retry=2026-10-19-headful-PDF-PNG-viewer-check-separate-from-headless-subpixel-pixel-check

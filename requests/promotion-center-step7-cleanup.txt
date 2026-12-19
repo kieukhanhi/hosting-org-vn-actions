@@ -1,0 +1,4 @@
+page_id=606
+table=khuyenmai_00
+marker=[QA STEP7]
+attempt=4

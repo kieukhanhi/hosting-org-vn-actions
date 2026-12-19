@@ -1,0 +1,36 @@
+name: ESC build latency instrumentation QA (NO DEPLOY)
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-build-latency-qa.yml
+      - requests/esc-build-latency-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php-readonly-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Verify ESC plugin syntax and metrics regression (NO DEPLOY)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd source
+          php -l wp-content/mu-plugins/esc-buildhub-direct.php
+          php -l wp-content/plugins/github-trigger/vcs-build-trigger.php
+          php -l wp-content/mu-plugins/tests/esc-direct-latency-regression.php
+          php wp-content/mu-plugins/tests/esc-direct-latency-regression.php
+          php wp-content/plugins/github-trigger/tests/build-status-regression.php
+          echo 'ESC_BUILD_LATENCY_NO_DEPLOY_QA_PASS=PASS'

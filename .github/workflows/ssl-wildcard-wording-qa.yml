@@ -1,0 +1,51 @@
+name: Verify SSL wildcard wording in production
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-wildcard-wording-qa.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Require successful WordPress production build of the updated CMS data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 80); do
+            state=$(curl --fail --silent --show-error -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/ngocnhanvo/escvn-actions/actions/runs/47033792333" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const r=JSON.parse(s);console.log(r.status+":"+(r.conclusion||""));})')
+            if [ "$state" = "completed:success" ]; then
+              echo 'WORDPRESS_BUILD_GATE_PASS run_id=47033792333'
+              break
+            fi
+            case "$state" in
+              completed:*) echo "Production build failed: $state"; exit 1;;
+            esac
+            if [ "$attempt" -eq 80 ]; then echo 'Production build gate timed out'; exit 1; fi
+            sleep 5
+          done
+      - name: Test exact WordPress and public wording on desktop and mobile
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-wildcard-wording-qa.mjs
+          node scripts/ssl-wildcard-wording-qa.mjs
+      - name: Regression check SSL source to production parity
+        run: node scripts/ssl-phase4-contract-qa.mjs all
+      - name: Preserve public QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-wildcard-copy-public-qa
+          path: |
+            ssl-wildcard-wording-qa/
+            ssl-phase4-contract-evidence/
+          retention-days: 30
+          if-no-files-found: warn

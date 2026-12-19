@@ -1,0 +1,123 @@
+name: DNS Shield step 2 product creation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-product-create.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Create and verify DNS Shield WooCommerce product
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > dns-shield-product-create.mjs <<'DNS_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn';
+          const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+          assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD,'WordPress credentials unavailable');
+          assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST,'Wrong host');
+          const payload=null;
+          const dir='dns-shield-product-create-evidence';mkdirSync(dir,{recursive:true});
+          const evidence={scope:'WRITE_SCOPE: one DNS Shield WooCommerce product only',changed:0,skipped_unchanged:0,temporary_created:0,cleanup_remaining:0,checks:{}};
+          const save=()=>writeFileSync(dir+'/result.json',JSON.stringify(evidence,null,2));
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage();
+          let id=55875;
+          try{
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);
+            await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            const loginText=await page.locator('#loginform').innerText();
+            const m=loginText.match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+            if(m){const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count(),'Unsupported login verification');await f.fill(String(m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]- +m[3]:+m[1]* +m[3]));}
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);assert.ok(!page.url().includes('wp-login.php'),'WP login failed');
+           const nonce=await page.evaluate(async()=>{const r=await fetch('/wp-admin/admin-ajax.php?action=rest-nonce',{credentials:'same-origin',cache:'no-store'});return r.ok?(await r.text()).trim():'';});
+           assert.match(nonce,/^[a-f0-9]{10}$/,'REST nonce unavailable');
+           async function request(path,body){return page.evaluate(async({path,body,nonce})=>{const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':nonce,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json().catch(()=>null),pages:Number(r.headers.get('X-WP-TotalPages')||1)};},{path,body,nonce});}
+           async function get(path){const r=await request(path);assert.equal(r.status,200,'GET '+path+' HTTP '+r.status);return r.body;}
+           async function all(path){let out=[],n=1,max=1;do{const r=await request(path+'&page='+n);assert.equal(r.status,200,'Inventory HTTP '+r.status+' page '+n);assert.ok(Array.isArray(r.body));out.push(...r.body);max=Math.max(1,r.pages);assert.ok(Number.isInteger(max)&&max>=1&&max<=100);n++;}while(n<=max);return out;}
+           const pagePath='/wp-json/wp/v2/pages/55875?context=edit';
+           const before=await get(pagePath);assert.equal(before.slug,'dns-shield');assert.equal(before.status,'publish');
+           const fields='&_fields=id,title,slug,status,acf,prices,price,product_categories';
+           const scan=async()=>[...await all('/wp-json/wp/v2/product?context=edit&status=any&per_page=100'+fields),...await all('/wp-json/wp/v2/product?context=edit&status=trash&per_page=100'+fields)];
+           const norm=x=>String(x??'').trim();
+           const label=x=>x.title?.raw||x.title?.rendered||'';
+           const matches=products=>products.filter(x=>/dns[\s_-]*shield/i.test(label(x)+' '+x.slug+' '+norm(x.acf?.tld))||norm(x.acf?.member_product_id)==='800100');
+           const products=await scan(), existing=matches(products);
+           assert.ok(existing.length<=1,'Duplicate DNS Shield or Member ID');
+           const category=await get('/wp-json/wc/v3/products/categories/188?context=edit');assert.equal(category.id,188);assert.equal(category.slug,'dich-vu');
+           const ref=await get('/wp-json/wp/v2/product/944?context=edit');
+           const lang=x=>typeof x==='object'?x?.value:x;
+           assert.equal(lang(ref.acf.product_lang),'vi');
+           const wcRef=await get('/wp-json/wc/v3/products/944?context=edit');
+           const excerpt=['Đăng ký sử dụng cho 01 tên miền','Proxy cho hostname web được hỗ trợ','Hạn chế công khai IP gốc qua DNS','Bật/tắt bảo vệ theo hostname phù hợp','Giữ DNS Only cho các dịch vụ khác','Hướng dẫn cấu hình và kiểm tra kích hoạt'].map(x=>'<p>'+x+'</p>').join('\n');
+           const description='<p>ESC DNS Shield đưa lưu lượng website qua lớp proxy trung gian, giúp hạn chế công khai IP máy chủ gốc qua bản ghi DNS. Chủ động bật bảo vệ cho từng hostname web phù hợp.</p><p>Giá theo tên miền trong một năm, chưa bao gồm VAT. ESC kiểm tra DNS, HTTPS và kết nối máy chủ trước khi kích hoạt. Email và các dịch vụ cần kết nối trực tiếp giữ DNS Only. Hostname, cổng và hạn mức áp dụng được ESC xác nhận khi tiếp nhận đăng ký.</p><p><a href="https://member.esc.vn/member/dns_shield.php?zone=santenmien.ap.vn">Đăng ký DNS Shield</a></p>';
+           const acf={product_lang:'vi',member_product_id:'800100'};
+           // Reuse actual ACF select values only if reference confirms the annual unit and VND.
+           const unit=ref.acf.unit, currency=ref.acf.currency;
+           if(currency&&/vnd|vnđ|đồng|₫|^đ$/i.test(String(currency.label||currency.value||currency)))acf.currency=lang(currency);
+           if(unit&&/năm|year/i.test(String(unit.label||unit.value||unit)))acf.unit=lang(unit);
+           evidence.checks.preflight={products:products.length,matches:existing.map(x=>({id:x.id,status:x.status,slug:x.slug,memberID:x.acf?.member_product_id})),category:{id:category.id,name:category.name},reference:{id:ref.id,unit,currency,tax_status:wcRef.tax_status,tax_class:wcRef.tax_class},acfFields:Object.keys(acf)};save();
+           let productId;
+           if(existing.length){
+             const e=existing[0];assert.equal(e.slug,'dns-shield');assert.equal(label(e),'DNS Shield');assert.equal(e.status,'draft');assert.ok(!norm(e.acf?.member_product_id)||norm(e.acf?.member_product_id)==='800100');productId=e.id;
+             const w=await get('/wp-json/wc/v3/products/'+productId+'?context=edit');
+             assert.equal(w.type,'simple');assert.equal(Number(w.regular_price),499000);assert.equal(Number(w.sale_price),199000);assert.deepEqual(w.categories.map(c=>c.id),[188]);evidence.skipped_unchanged=1;
+           }else{
+             const payload={name:'DNS Shield',slug:'dns-shield',type:'simple',status:'draft',virtual:true,regular_price:'499000',sale_price:'199000',categories:[{id:188}],description,short_description:excerpt,tax_status:'taxable'};
+             const r=await request('/wp-json/wc/v3/products',payload);
+             assert.equal(r.status,201,'WooCommerce create HTTP '+r.status+' '+String(r.body?.code||''));
+             productId=r.body.id;assert.ok(Number.isInteger(productId)&&productId>0);evidence.changed=1;evidence.productId=productId;save();
+           }
+           evidence.productId=productId;save();
+           const wpPath='/wp-json/wp/v2/product/'+productId+'?context=edit',wcPath='/wp-json/wc/v3/products/'+productId+'?context=edit';
+           const draft=await get(wpPath);assert.equal(draft.slug,'dns-shield');assert.equal(draft.status,'draft');
+           const patch={};
+           for(const [k,v] of Object.entries(acf))if(norm(lang(draft.acf?.[k]))!==norm(v))patch[k]=v;
+           if(Object.keys(patch).length){const r=await request(wpPath,{acf:patch});assert.equal(r.status,200,'ACF save HTTP '+r.status+' '+String(r.body?.code||''));evidence.changed=1;evidence.skipped_unchanged=0;save();}
+           const w=await get(wcPath),p=await get(wpPath);
+           assert.equal(w.id,productId);assert.equal(p.id,productId);assert.equal(w.name,'DNS Shield');assert.equal(w.slug,'dns-shield');assert.equal(w.type,'simple');assert.equal(w.status,'draft');assert.equal(p.status,'draft');assert.equal(w.virtual,true);
+           assert.equal(Number(w.regular_price),499000);assert.equal(Number(w.sale_price),199000);assert.equal(Number(w.price),199000);assert.equal(w.on_sale,true);
+           assert.deepEqual(w.categories.map(c=>c.id),[188]);assert.equal(norm(p.acf.member_product_id),'800100');assert.equal(lang(p.acf.product_lang),'vi');
+           assert.equal(Number(p.prices.price_register),499000);assert.equal(Number(p.prices.price_register_sale),199000);assert.equal(Number(p.price),199000);
+           for(const [k,v] of Object.entries(acf))assert.equal(norm(lang(p.acf[k])),norm(v),k+' readback');
+           assert.ok(w.short_description.includes('Hạn chế công khai IP gốc'));assert.ok(w.description.includes('dns_shield.php'));
+           const after=await get(pagePath);assert.equal(after.content.raw,before.content.raw);assert.deepEqual(after.acf,before.acf);assert.equal(after.modified,before.modified);
+           const tables=await get('/wp-json/tablepress/v1/tables/prefix/dnsshield?per_page=30');assert.ok(Array.isArray(tables)&&tables.length===0,'Unexpected DNS table');
+           const unique=matches(await scan());assert.deepEqual(unique.map(x=>x.id),[productId]);
+           evidence.checks.product={id:productId,name:w.name,slug:w.slug,status:w.status,type:w.type,virtual:w.virtual,regular_price:w.regular_price,sale_price:w.sale_price,price:w.price,member_product_id:p.acf.member_product_id,product_lang:p.acf.product_lang,unit:p.acf.unit,currency:p.acf.currency,category:w.categories,tax_status:w.tax_status,tax_class:w.tax_class,featured_media:p.featured_media,prices:p.prices,wp_price:p.price};
+           evidence.checks.astroMapping={original:'itemPriceRegister.vi',sale:'itemPriceRegisterSale.vi',active:'itemPrice.vi'};
+           evidence.checks.pageUnchanged=true;evidence.checks.tableNotCreated=true;evidence.checks.unique=true;evidence.status='STEP2_PRODUCT_PASS';save();console.log('DNS_PRODUCT_CREATE '+JSON.stringify(evidence));
+          }catch(e){evidence.status='PARTIAL';evidence.error=String(e.message).slice(0,350);save();console.log('DNS_PRODUCT_CREATE '+JSON.stringify(evidence));throw new Error(evidence.error);}
+          finally{await browser.close();}
+          DNS_SCRIPT
+          node --check dns-shield-product-create.mjs
+          node dns-shield-product-create.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-product-create-evidence
+          path: dns-shield-product-create-evidence/
+          retention-days: 7

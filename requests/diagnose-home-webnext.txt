@@ -1,0 +1,3 @@
+reason=Read-only check: locate missing ESC Table home_06 between WordPress page 248, table collection, Astro cached page JSON, and production HTML
+check=compare-direct-vs-collection-page-248-0181eb8a
+check=shortcode-html-wrapper-context-ab54295c

@@ -1,0 +1,38 @@
+name: Apply SSL wildcard copy
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-wildcard-wording-apply.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-ssl-wildcard-content-edit
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 18
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify WordPress writer script
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-wildcard-wording-apply.mjs
+      - name: Update only six exact WordPress SSL products and verify readback
+        run: node scripts/ssl-wildcard-wording-apply.mjs apply
+      - name: Preserve rollback-ready before/after evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-wildcard-wording-evidence
+          path: ssl-wildcard-wording-evidence/
+          retention-days: 30
+          if-no-files-found: warn

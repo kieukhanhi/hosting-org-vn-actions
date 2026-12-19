@@ -1,0 +1,3 @@
+slug=khuyen-mai
+mode=table-migrate
+request_id=promotion-center-step3-20261210-r4

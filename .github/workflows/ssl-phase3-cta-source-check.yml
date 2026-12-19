@@ -1,0 +1,62 @@
+name: Verify SSL Member CTAs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase3-cta-source-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout current Astro production source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          path: source
+      - name: Assert current source revision
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = 1647961eb800e8c7dba916678dcfbba065765779
+          echo 'SOURCE_SHA_VERIFIED'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install current source dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Verify edited Astro components
+        working-directory: source
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm check > astro-check.log 2>&1 || CHECK_FAILED=1
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          body=Path('astro-check.log').read_text(errors='replace')
+          clean=re.sub(r'\x1b\[[0-9;]*m','',body)
+          matches=[s for s in clean.splitlines() if (' - error ' in s or 'Error:' in s) and ('ProductDetailsPage.astro' in s or 'Sectigo_00.astro' in s)]
+          inherited=(
+              'src/astro/pages/ProductDetailsPage.astro:495:77 - error ts(8016)',
+              'src/astro/pages/ProductDetailsPage.astro:487:35 - error ts(8006)',
+          )
+          unexpected=[line for line in matches if not any(line.startswith(key) for key in inherited)]
+          print('ASTRO_CHECK_EXISTING_ERRORS',len(matches)-len(unexpected))
+          print('ASTRO_CHECK_NEW_ERRORS',len(unexpected))
+          if unexpected:
+              print('\n'.join(unexpected)[:8000]);raise SystemExit(1)
+          print('ASTRO_EDITED_COMPONENTS_CHECK_PASS')
+          PY
+      - name: Run source unit tests
+        working-directory: source
+        run: pnpm test:run

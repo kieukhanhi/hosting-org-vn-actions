@@ -1,0 +1,5 @@
+action=publish-seo-files
+source_ref=master
+publish=true
+reason=Publish WordPress-owned sitemap after PHP REST production verified
+attempt=4

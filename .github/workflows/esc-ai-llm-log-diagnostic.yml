@@ -1,0 +1,157 @@
+name: ESC Agent LLM Log Diagnostic (read-only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-ai-llm-log-diagnostic.yml
+      - requests/esc-ai-llm-log-diagnostic.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read recent ESC Agent timing and errors from production logs without exposing messages or keys
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ftplib, os, re, ssl
+          from collections import Counter
+          from urllib.parse import urlsplit
+
+          admin = urlsplit(os.environ['WP_ADMIN_URL'])
+          if admin.scheme != 'https' or admin.hostname != 'admin.esc.vn' or admin.username or admin.password or admin.port not in (None, 443):
+              raise RuntimeError('Unrecognized WordPress destination')
+          server = os.environ['FTP_SERVER'].strip()
+          if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]*', server):
+              raise RuntimeError('Invalid FTPS server')
+          ctx = ssl.create_default_context()
+          ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          if os.environ.get('ESC_FTPS_CA_PEM'):
+              ctx.load_verify_locations(cadata=os.environ['ESC_FTPS_CA_PEM'])
+          ftp = ftplib.FTP_TLS(context=ctx, timeout=25)
+          paths = [
+              '/domains/admin.esc.vn/public_html/wp-content/debug.log',
+              '/domains/admin.esc.vn/public_html/error_log',
+              '/domains/admin.esc.vn/public_html/wp-content/error_log',
+              '/domains/admin.esc.vn/logs/error.log',
+              '/domains/admin.esc.vn/logs/php_error.log',
+          ]
+          try:
+              ftp.connect(server, 21, timeout=25)
+              ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.set_pasv(True)
+              ftp.voidcmd('TYPE I')
+              seen = 0
+              for path in paths:
+                  try:
+                      size = ftp.size(path)
+                  except ftplib.all_errors:
+                      print('LOG_STATUS path=' + path + ' inaccessible_or_missing')
+                      continue
+                  if not isinstance(size, int) or size <= 0:
+                      print('LOG_STATUS path=' + path + ' empty')
+                      continue
+                  # Read at most 1 MiB per log; never print raw lines or credentials.
+                  offset = max(0, size - 1048576)
+                  collected = bytearray()
+                  def capture(chunk):
+                      if len(collected) + len(chunk) > 1048576:
+                          raise RuntimeError('Tail read exceeded 1 MiB')
+                      collected.extend(chunk)
+                  try:
+                      ftp.retrbinary('RETR ' + path, capture, blocksize=8192, rest=offset if offset else None)
+                  except ftplib.all_errors as exc:
+                      print('LOG_STATUS path=' + path + ' unreadable type=' + type(exc).__name__)
+                      continue
+                  except RuntimeError:
+                      print('LOG_STATUS path=' + path + ' tail_limit_reached')
+                      continue
+                  seen += 1
+                  counts = Counter()
+                  perf = {'reception': [], 'response': []}
+                  perf_events = []
+                  for raw in bytes(collected).decode('utf-8', errors='replace').splitlines():
+                      if '[ESC_LLM_PERF]' in raw:
+                          match = re.search(r'phase=(reception|response)\s+provider=([A-Za-z0-9_.\/-]+)\s+model=([A-Za-z0-9_.\/+:-]+)\s+status=(\d+)\s+duration_ms=(\d+)', raw)
+                          if match:
+                              phase, provider, model, status, duration = match.groups()
+                              item = (int(duration), provider, model, int(status))
+                              perf[phase].append(item)
+                              perf_events.append((phase, *item))
+                      elif '[ESC LLM] Provider failed; HTTP status' in raw:
+                          match = re.search(r'\[ESC LLM\] Provider failed; HTTP status (\d{3})', raw)
+                          counts['provider_http_' + (match.group(1) if match else 'unknown')] += 1
+                      elif '[ESC LLM] Reception model returned unusable plan.' in raw:
+                          counts['reception_invalid_plan'] += 1
+                      elif '[ESC LLM] Provider attempt failed:' in raw:
+                          match = re.search(r'Provider attempt failed:\s*([A-Za-z_]+)', raw)
+                          counts['provider_exception_' + (match.group(1) if match else 'unknown')] += 1
+                      elif '[ESC LLM] Existing agent retained:' in raw:
+                          counts['router_unavailable'] += 1
+                      elif '[ESC_AGENT_SCHEMA] chat_table_create_failed' in raw:
+                          match = re.search(r'chat_table_create_failed ([A-Za-z0-9_]+)', raw)
+                          table = match.group(1) if match else 'unknown'
+                          counts['chat_schema_' + table] += 1
+                      elif '[ESC_AGENT_ERROR]' in raw:
+                          counts['agent_error'] += 1
+                      elif 'PHP Fatal error' in raw:
+                          counts['php_fatal'] += 1
+                  print('LOG_STATUS path=' + path + ' read_bytes=' + str(len(collected)) + ' file_bytes=' + str(size))
+                  for event, count in sorted(counts.items()):
+                      print('SAFE_EVENT ' + event + '=' + str(count))
+                  if not counts:
+                      print('SAFE_EVENT no_matching_error_markers')
+                  for phase in ('reception', 'response'):
+                      values = perf[phase]
+                      if values:
+                          durations = [item[0] for item in values]
+                          recent = values[-1]
+                          print('PERF_SUMMARY phase=' + phase +
+                                ' count=' + str(len(values)) +
+                                ' avg_ms=' + str(round(sum(durations) / len(durations))) +
+                                ' max_ms=' + str(max(durations)) +
+                                ' recent_ms=' + str(recent[0]) +
+                                ' recent_provider=' + recent[1] +
+                                ' recent_model=' + recent[2] +
+                                ' recent_status=' + str(recent[3]))
+                  for idx, event in enumerate(perf_events[-20:], start=max(1, len(perf_events) - 19)):
+                      phase, duration, provider, model, status = event
+                      print('PERF_EVENT index=' + str(idx) +
+                            ' phase=' + phase +
+                            ' duration_ms=' + str(duration) +
+                            ' provider=' + provider +
+                            ' model=' + model +
+                            ' status=' + str(status))
+              if not seen:
+                  print('LOG_DIAGNOSTIC=UNAVAILABLE no readable server error logs at known paths')
+              else:
+                  print('LOG_DIAGNOSTIC=PASS sanitized counters only')
+          finally:
+              try:
+                  ftp.quit()
+              except ftplib.all_errors:
+                  ftp.close()
+          PY
+      - name: Measure read-only WordPress and Astro API baselines
+        shell: bash
+        run: |
+          set -euo pipefail
+          measure() {
+            label="$1"
+            url="$2"
+            curl --fail --silent --show-error --max-time 20 -o /dev/null \
+              -w "HTTP_TIMING label=$label code=%{http_code} connect_s=%{time_connect} ttfb_s=%{time_starttransfer} total_s=%{time_total}\n" \
+              "$url"
+          }
+          measure wordpress_rest_root "https://admin.esc.vn/wp-json/"
+          measure astro_agent_history "https://esc.vn/api/agent/history?sessionId=esc-perf-readonly"

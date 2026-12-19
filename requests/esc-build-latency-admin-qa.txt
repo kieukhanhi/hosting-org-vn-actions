@@ -1,0 +1,4 @@
+ESC WordPress Build Hub read-only QA
+reason=verify latest ESCHUB phase timings after measured production build
+php_source_sha=a059c04dfcdc1aa1a0a45c5f10df905fce0c7b7a
+qa_source_sha=e87649f72479ab5e71d6c11be3bc2146e107023d

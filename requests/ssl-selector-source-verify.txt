@@ -1,0 +1,5 @@
+request=restore-ssl-security-feature-20261203
+source=ngocnhanvo/escvn-astro
+branch=master
+sha=51d8c897dfef69eb582a6aa2e33c12e90cce0c51
+checks=full-vitest-types-preserve-product-rows

@@ -1,0 +1,100 @@
+name: ESC Agent Member production QA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'requests/esc-agent-member-production-qa.txt'
+      - '.github/workflows/esc-agent-member-production-qa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify public embed and Member CORS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json, time
+
+          def request(url, method='GET', data=None, headers=None, timeout=20):
+              req=urllib.request.Request(url,data=data,method=method,headers=headers or {})
+              try:
+                  with urllib.request.urlopen(req,timeout=timeout) as r:
+                      return r.status, dict((k.lower(),v) for k,v in r.headers.items()), r.read(2_000_000)
+              except urllib.error.HTTPError as e:
+                  return e.code, dict((k.lower(),v) for k,v in e.headers.items()), e.read(2_000_000)
+
+          def retry(fn, attempts=3):
+              last=None
+              for i in range(attempts):
+                  try: return fn()
+                  except Exception as e:
+                      last=e
+                      if i+1<attempts: time.sleep(2*(i+1))
+              raise last
+
+          status,headers,marker_body=retry(lambda: request('https://esc.vn/esc-release.json'))
+          if status != 200:
+              raise SystemExit(f'RELEASE_MARKER_HTTP_FAIL status={status}')
+          try:
+              marker=json.loads(marker_body.decode('utf-8'))
+          except Exception:
+              raise SystemExit('RELEASE_MARKER_JSON_FAIL')
+          expected='b478cf81acf690494c493875be093680eafc8362'
+          if marker.get('branch') != 'master' or marker.get('target') != 'esc.vn' or marker.get('commit') != expected:
+              raise SystemExit('RELEASE_MARKER_SHA_MISMATCH got='+str(marker.get('commit')))
+          print('ESC_PRODUCTION_SHA=PASS '+expected)
+
+          status,headers,body=retry(lambda: request('https://esc.vn/agent/embed.js'))
+          if status != 200:
+              raise SystemExit(f'EMBED_HTTP_FAIL status={status}')
+          text=body.decode('utf-8','replace')
+          for needle in ('attachShadow','/api/agent/chat','/api/agent/history','/api/checkdomain','/api/member-cart/add','member_domain_add','member_service_add','esc_member_cart','/agent/window-behavior.js','esc-phone','esc-zalo','Nắm vào đây để kéo di chuyển','script.dataset.state','initialState','script.dataset.menuLayout','menuLayout','menu-horizontal','menu-open','esc-toggle','setState','inlineMd','isTableDivider','esc-table-wrap','safeHref','esc_agent_followups_v1:','data-history-followups','saveFollowups','historyFollowups','domain_input','domainCheckPrefix','inputIntent'):
+              if needle not in text:
+                  raise SystemExit('EMBED_CONTRACT_MISSING '+needle)
+          print('ESC_AGENT_EMBED_PRODUCTION=PASS bytes='+str(len(body)))
+
+          status,headers,window_body=retry(lambda: request('https://esc.vn/agent/window-behavior.js'))
+          if status != 200:
+              raise SystemExit(f'WINDOW_BEHAVIOR_HTTP_FAIL status={status}')
+          window_text=window_body.decode('utf-8','replace')
+          for needle in ('ESC_AGENT_WINDOW_BEHAVIOR','version: 3','pointerdown','setPointerCapture','pointermove','requestAnimationFrame','translate3d','willChange','panel.style.transition = "none"','previousInlineTransition'):
+              if needle not in window_text:
+                  raise SystemExit('WINDOW_BEHAVIOR_CONTRACT_MISSING '+needle)
+          print('ESC_AGENT_WINDOW_BEHAVIOR_PRODUCTION=PASS bytes='+str(len(window_body)))
+
+          for allowed_origin in ('https://member.esc.vn','https://id.esc.vn'):
+              origin={'Origin':allowed_origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}
+              for path in ('/api/agent/chat','/api/checkdomain','/api/member-cart/add'):
+                  s,h,b=retry(lambda p=path: request('https://esc.vn'+p,'OPTIONS',headers=origin))
+                  if s not in (200,204):
+                      raise SystemExit(f'CORS_OPTIONS_FAIL origin={allowed_origin} path={path} status={s}')
+                  if h.get('access-control-allow-origin') != allowed_origin:
+                      raise SystemExit(f'CORS_ORIGIN_FAIL origin={allowed_origin} path={path} got={h.get("access-control-allow-origin")}')
+                  print('ESC_EMBED_CORS=PASS origin='+allowed_origin+' path='+path)
+
+              s,h,b=retry(lambda: request('https://esc.vn/api/agent/history?sessionId=qa-embed-prod',headers={'Origin':allowed_origin}))
+              if s != 200:
+                  raise SystemExit(f'HISTORY_HTTP_FAIL origin={allowed_origin} status={s}')
+              if h.get('access-control-allow-origin') != allowed_origin:
+                  raise SystemExit(f'HISTORY_CORS_FAIL origin={allowed_origin}')
+              try:
+                  json.loads(b.decode('utf-8'))
+              except Exception:
+                  raise SystemExit(f'HISTORY_JSON_FAIL origin={allowed_origin}')
+              print('ESC_AGENT_HISTORY_PRODUCTION=PASS origin='+allowed_origin)
+
+              payload=json.dumps({'domain':'example-check.invalid'}).encode()
+              s,h,b=retry(lambda: request('https://esc.vn/api/checkdomain','POST',payload,{'Origin':allowed_origin,'Content-Type':'application/json'}))
+              if s >= 500:
+                  raise SystemExit(f'CHECKDOMAIN_SERVER_FAIL origin={allowed_origin} status={s}')
+              if h.get('access-control-allow-origin') != allowed_origin:
+                  raise SystemExit(f'CHECKDOMAIN_CORS_FAIL origin={allowed_origin}')
+              print('ESC_CHECKDOMAIN_PRODUCTION=PASS origin='+allowed_origin+' status='+str(s))
+          PY

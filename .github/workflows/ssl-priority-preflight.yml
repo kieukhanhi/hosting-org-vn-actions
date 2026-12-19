@@ -1,0 +1,70 @@
+name: SSL priority product preflight
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-priority-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-ssl-priority
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 5
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read five exact WooCommerce records without writes
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          import { mkdirSync, writeFileSync } from 'node:fs';
+          const host='https://admin.esc.vn';
+          assert.ok(process.env.WP_ADMIN_URL&&process.env.WP_ADMIN_USERNAME&&process.env.WP_ADMIN_PASSWORD,'Missing configured credentials');
+          assert.equal(new URL(process.env.WP_ADMIN_URL).origin,host);
+          const targets=[[760,'geotrust-true-businessid'],[759,'geotrust-true-businessid-wildcard'],[762,'geotrust-rapidssl-wildcard'],[945,'sectigo-positivessl-multi-domain-dv'],[950,'sectigo-multi-domain-ssl-ov']];
+          const browser=await chromium.launch();
+          try {
+            const ctx=await browser.newContext(), page=await ctx.newPage();
+            await page.goto(host+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+            if(await page.locator('#user_login').isVisible()){
+              await page.locator('#user_login').fill(process.env.WP_ADMIN_USERNAME);
+              await page.locator('#user_pass').fill(process.env.WP_ADMIN_PASSWORD);
+              const m=(await page.locator('body').innerText()).match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+              if(m){const a=m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]-m[3]:+m[1]*+m[3];const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count());await f.fill(String(a));}
+              await Promise.all([page.waitForURL(u=>u.pathname.includes('/wp-admin'),{timeout:30000}),page.locator('#wp-submit').click()]);
+            }
+            assert.ok(page.url().startsWith(host+'/wp-admin/'));
+            const n=await ctx.request.get(host+'/wp-admin/admin-ajax.php?action=rest-nonce');
+            const nonce=(await n.text()).trim();assert.ok(n.ok()&&/^[a-z0-9]{10}$/i.test(nonce));
+            const headers={'X-WP-Nonce':nonce};
+            const snapshot=[];
+            for(const [id,slug] of targets){
+              const r=await ctx.request.get(host+'/wp-json/wp/v2/product/'+id+'?context=edit',{headers,timeout:20000});
+              assert.equal(r.status(),200,'Product '+id);
+              const x=await r.json();assert.equal(x.id,id);assert.equal(x.slug,slug);assert.equal(x.status,'publish');
+              assert.equal(typeof x.content?.raw,'string');assert.equal(typeof x.excerpt?.raw,'string');
+              const data={id,slug,title:x.title?.raw,content:x.content.raw,excerpt:x.excerpt.raw,prices:x.prices,sku:x.sku,keys:Object.keys(x),modified:x.modified};
+              console.log(JSON.stringify(data));snapshot.push(data);
+            }
+            mkdirSync('ssl-preflight',{recursive:true});writeFileSync('ssl-preflight/before.json',JSON.stringify(snapshot,null,2));
+            console.log('READ_ONLY_PASS records=5 changed=0 temporary_created=0 cleanup_remaining=0');
+          }finally{await browser.close();}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ssl-priority-preflight
+          path: ssl-preflight/
+          retention-days: 14

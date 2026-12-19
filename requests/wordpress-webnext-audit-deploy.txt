@@ -1,0 +1,2 @@
+source_sha=ecf236b1e7108bdd12ad18ae11b754f4036b979d
+reason=Expose Lighthouse final measured URL and token-guarded JPEG screenshot from existing private report payload

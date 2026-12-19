@@ -1,0 +1,11 @@
+Deploy ESC WordPress URL routing runtime
+phase=green-production
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=241585eb4f91a982998a0e5679dc094f7ee39062
+requested_at=2026-10-07
+reason=deploy-data-driven-url-routing-backend-before-astro-production
+verification=result-marker-v1
+retry=ftp-existing-directory-fix
+retry=rest-fallback-route
+reason=create-cptui-and-acf-schema-for-url-routing

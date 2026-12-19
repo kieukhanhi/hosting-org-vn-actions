@@ -1,0 +1,107 @@
+name: ESC Request VPS Build - NO FTP
+on:
+  workflow_dispatch:
+    inputs:
+      cache_mode:
+        type: choice
+        description: WordPress cache policy
+        options: [fresh, warm]
+        default: fresh
+        required: true
+  repository_dispatch:
+    types: [wp_trigger_vps_build]
+  push:
+    branches: [main]
+    paths:
+      - 'requests/vps-build-request.txt'
+      - '.github/workflows/vps-build-request.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-actions-private-vps-request
+  cancel-in-progress: false
+
+jobs:
+  request_private_hub:
+    name: Dispatch ESC to private Hub
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch and verify approved ESC production build
+        shell: bash
+        env:
+          BUILD_HUB_DISPATCH_TOKEN: ${{ secrets.BUILD_HUB_DISPATCH_TOKEN }}
+          CACHE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cache_mode || 'fresh' }}
+        run: |
+          set -euo pipefail
+          test -n "$BUILD_HUB_DISPATCH_TOKEN" || { echo 'Missing BUILD_HUB_DISPATCH_TOKEN'; exit 1; }
+          case "$CACHE_MODE" in fresh|warm) ;; *) echo 'Invalid cache policy'; exit 1;; esac
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+
+          token=os.environ['BUILD_HUB_DISPATCH_TOKEN']
+          headers={
+            'Authorization':'Bearer '+token,
+            'Accept':'application/vnd.github+json',
+            'X-GitHub-Api-Version':'2022-11-28',
+            'Content-Type':'application/json',
+            'User-Agent':'ESC-Actions-Build-Hub'
+          }
+          runs_url='https://api.github.com/repos/ngocnhanvo/esc-build-hub/actions/workflows/vps-build.yml/runs?event=workflow_dispatch&branch=main&per_page=20'
+          dispatch_url='https://api.github.com/repos/ngocnhanvo/esc-build-hub/actions/workflows/vps-build.yml/dispatches'
+
+          def get_json(url):
+            req=urllib.request.Request(url,headers=headers)
+            with urllib.request.urlopen(req,timeout=30) as response:
+              return json.load(response)
+
+          before={int(run['id']) for run in get_json(runs_url).get('workflow_runs',[])}
+
+          payload=json.dumps({'ref':'main','inputs':{'project':'esc','cache_mode':os.environ['CACHE_MODE']}}).encode()
+          req=urllib.request.Request(dispatch_url,data=payload,method='POST',headers=headers)
+          try:
+            with urllib.request.urlopen(req,timeout=30) as response:
+              if response.status!=204:
+                raise RuntimeError('Non-success HTTP response')
+          except Exception:
+            raise SystemExit('Private Hub dispatch failed. Check repo, token and workflow permissions. No FTP action was attempted.') from None
+
+          print('ESC build request accepted by private Hub. Tracking production run...')
+
+          run=None
+          discover_deadline=time.time()+90
+          while time.time()<discover_deadline:
+            data=get_json(runs_url)
+            fresh=[r for r in data.get('workflow_runs',[]) if int(r['id']) not in before]
+            if len(fresh)==1:
+              run=fresh[0]
+              break
+            if len(fresh)>1:
+              raise SystemExit('Multiple new private Hub runs appeared; refusing to guess the production run.')
+            time.sleep(2)
+
+          if not run:
+            raise SystemExit('Private Hub accepted dispatch but no matching workflow run appeared before deadline.')
+
+          run_id=int(run['id'])
+          print(f'PRIVATE_HUB_RUN_ID={run_id}')
+          status_url=f'https://api.github.com/repos/ngocnhanvo/esc-build-hub/actions/runs/{run_id}'
+          deadline=time.time()+480
+
+          while time.time()<deadline:
+            state=get_json(status_url)
+            status=state.get('status')
+            conclusion=state.get('conclusion')
+            print(f'PRIVATE_HUB_STATUS id={run_id} status={status} conclusion={conclusion}')
+            if status=='completed':
+              if conclusion!='success':
+                raise SystemExit(f'Private Hub production build failed: id={run_id} conclusion={conclusion}')
+              print(f'PRIVATE_HUB_BUILD_SUCCESS id={run_id}')
+              break
+            time.sleep(3)
+          else:
+            raise SystemExit(f'Private Hub production build timed out: id={run_id}')
+          PY
+          echo 'BUILD_SUCCESS=PASS (private production Hub completed successfully)' >> "$GITHUB_STEP_SUMMARY"

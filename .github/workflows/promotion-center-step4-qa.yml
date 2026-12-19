@@ -1,0 +1,89 @@
+name: Promotion Center step 4 source QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-step4-qa.txt']
+permissions:
+  contents: read
+concurrency:
+  group: esc-promotion-center-step4-qa
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Validate request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'source=ngocnhanvo/escvn-astro@master' requests/promotion-center-step4-qa.txt
+          grep -Fqx 'component=src/astro/tablepress/Khuyenmai_00.astro' requests/promotion-center-step4-qa.txt
+      - name: Validate required secrets
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          test -n "$SOURCE_REPO_PAT"
+          test -n "$ENV_FILE"
+      - name: Checkout ESC Astro master
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Show source revision
+        working-directory: source
+        run: git rev-parse HEAD
+      - uses: pnpm/action-setup@v4
+        with: {version: 9}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Create build environment
+        working-directory: source
+        run: printf '%s\n' "${{ secrets.ENV_FILE }}" > .env
+      - name: Verify Promotion Center source contract
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=src/astro/tablepress/Khuyenmai_00.astro
+          test -f "$file"
+          grep -Fq "khuyenmai_00" "$file"
+          grep -Fq "aspect-[5/1]" "$file"
+          grep -Fq "data-promotion-featured-list" "$file"
+          grep -Fq "data-promotion-regular-list" "$file"
+          grep -Fq "data-esc-builder-image-field" "$file"
+          grep -Fq "data-esc-builder-field" "$file"
+          grep -Fq "Step 4 intentionally contains no filter/modal client behavior" "$file"
+          if grep -Eq '<script|client:' "$file"; then
+            echo '::error::Step 4 must not add Step 5 client behavior.'
+            exit 1
+          fi
+          echo PROMOTION_STEP4_SOURCE_CONTRACT_PASS
+      - name: Astro check
+        working-directory: source
+        shell: bash
+        run: |
+          set +e
+          pnpm check 2>&1 | tee /tmp/astro-check.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if grep -F 'src/astro/tablepress/Khuyenmai_00.astro' /tmp/astro-check.log | grep -Fq ' - error '; then
+            echo '::error::Khuyenmai_00.astro has Astro diagnostics.'
+            exit 1
+          fi
+          echo "ASTRO_CHECK_STATUS=$status"
+      - name: Build source without deploy
+        working-directory: source
+        run: pnpm run build-git

@@ -1,0 +1,173 @@
+name: Deploy ESC Image Attachment Scanner PHP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-image-scanner-deploy.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: escvn-php-image-attachment-scanner-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify and deploy MU-plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout ESC Actions
+        uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+
+      - name: Resolve pinned PHP source SHA
+        shell: bash
+        id: source
+        run: |
+          set -euo pipefail
+          sha="$(sed -n 's/^source_sha=//p' control/requests/esc-image-scanner-deploy.txt | tail -1 | tr -d '\r')"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo '::error::Missing pinned PHP source SHA'; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check release credentials
+        shell: bash
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_REPO_PAT" && test -n "$FTP_SERVER" && test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+
+      - name: Checkout immutable PHP source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: ${{ steps.source.outputs.sha }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Validate source and image scanner regression
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          php -l wp-content/mu-plugins/esc-restore-about-image-ids.php
+          php -l wp-content/mu-plugins/tests/esc-restore-image-ids-regression.php
+          php wp-content/mu-plugins/tests/esc-restore-image-ids-regression.php
+
+      - name: Stage, verify and atomically publish via FTPS
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib
+          import hashlib
+          import os
+          import re
+          import ssl
+          from pathlib import Path
+
+          server = os.environ['FTP_SERVER'].strip()
+          if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', server):
+              raise RuntimeError('Invalid FTPS hostname')
+          ctx = ssl.create_default_context()
+          ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          if os.environ.get('ESC_FTPS_CA_PEM'):
+              ctx.load_verify_locations(cadata=os.environ['ESC_FTPS_CA_PEM'])
+          source = Path('source/wp-content/mu-plugins/esc-restore-about-image-ids.php')
+          assert source.is_file(), 'Source PHP file is missing'
+          expected_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+          directory = '/domains/admin.esc.vn/public_html/wp-content/mu-plugins'
+          name = source.name
+          stage = '.esc-image-scanner-' + os.environ['RUN_ID'] + '.pending'
+          backup = '.esc-image-scanner-' + os.environ['RUN_ID'] + '.previous'
+          client = ftplib.FTP_TLS(context=ctx, timeout=25)
+          published = False
+          backed_up = False
+
+          def checksum(filename):
+              digest = hashlib.sha256()
+              try:
+                  client.retrbinary('RETR ' + filename, digest.update, blocksize=131072)
+              except ftplib.error_perm as error:
+                  if str(error).startswith('550'):
+                      return None
+                  raise
+              return digest.hexdigest()
+
+          try:
+              client.connect(server, 21, timeout=25)
+              client.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              client.prot_p()
+              client.set_pasv(True)
+              client.cwd(directory)
+              client.voidcmd('TYPE I')
+              current = checksum(name)
+              if current == expected_sha:
+                  print('ESC_IMAGE_SCANNER_FTPS=PASS already_current sha_prefix=' + expected_sha[:12])
+              else:
+                  with source.open('rb') as stream:
+                      client.storbinary('STOR ' + stage, stream, blocksize=131072)
+                  if checksum(stage) != expected_sha:
+                      raise RuntimeError('Staged PHP checksum does not match immutable source')
+                  if current is not None:
+                      client.rename(name, backup)
+                      backed_up = True
+                  client.rename(stage, name)
+                  published = True
+                  if checksum(name) != expected_sha:
+                      raise RuntimeError('Production PHP checksum does not match immutable source')
+                  print('ESC_IMAGE_SCANNER_FTPS=PASS published sha_prefix=' + expected_sha[:12])
+                  if backed_up:
+                      client.delete(backup)
+                      backed_up = False
+          except Exception:
+              if published:
+                  try:
+                      client.delete(name)
+                  except ftplib.all_errors:
+                      pass
+              if backed_up:
+                  try:
+                      client.rename(backup, name)
+                  except ftplib.all_errors:
+                      print('::error::Rollback failed; inspect remote MU-plugin file immediately')
+              raise
+          finally:
+              try:
+                  client.delete(stage)
+              except ftplib.all_errors:
+                  pass
+              try:
+                  client.quit()
+              except ftplib.all_errors:
+                  client.close()
+          PY
+
+      - name: Read-only WordPress Admin smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://admin.esc.vn/wp-admin/)"
+          case "$status" in
+            200|301|302|303) echo "ESC_IMAGE_SCANNER_ADMIN_HTTP=PASS code=$status" ;;
+            *) echo "::error::WordPress Admin unexpected HTTP $status"; exit 1 ;;
+          esac

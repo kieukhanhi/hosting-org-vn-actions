@@ -1,0 +1,9 @@
+ESC CV Studio repeatable template engine post-deploy E2E
+Frontend: ngocnhanvo/escvn-astro@master
+SHA: ae1c1432f41df7fc983d94eb1ff9798467bd794d
+Dev QA: https://github.com/ngocnhanvo/escvn-actions/actions/runs/38816568629
+FTP deploy: https://github.com/ngocnhanvo/escvn-actions/actions/runs/38817133587
+Smoke: https://github.com/ngocnhanvo/escvn-actions/actions/runs/38817352520
+Assertions: M01/M26 member demo workflow, stable inline text; M01 {{#each experiences}} Add Duplicate Move Delete actions, no iframe.srcdoc mutation, local browser drafts.
+
+Recheck: fixed exact marker regex in browser-side assertion (2026-10-15).

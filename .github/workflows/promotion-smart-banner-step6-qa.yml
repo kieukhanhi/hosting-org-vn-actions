@@ -1,0 +1,107 @@
+name: Smart Promotion Banner Step 6 Playwright QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promotion-smart-banner-step6-qa.yml'
+      - 'scripts/promotion-smart-banner-step6-qa.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-smart-promotion-step6
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify testing scope and script syntax
+        run: |
+          node --check scripts/promotion-smart-banner-step6-qa.mjs
+          test -f scripts/promotion-smart-banner-step6-qa.mjs
+
+      - name: Validate source and build-time environment
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_REPO_PAT"
+          test -n "$ENV_FILE"
+
+      - name: Checkout ESC Astro source master read-only
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Record tested source SHA
+        run: |
+          git -C source rev-parse HEAD
+          test -f source/src/astro/components/Promotion/SmartPromotionBanner.astro
+          test -f source/src/astro/components/Promotion/HotPromotionGift.astro
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+
+      - name: Install locked Astro dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Create QA-only Astro build environment
+        working-directory: source
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: printf '%s\n' "$ENV_FILE" > .env
+
+      - name: Run source regression before browser QA
+        working-directory: source
+        run: |
+          pnpm exec vitest run \
+            src/lib/promotions/smartPromotionData.test.ts \
+            src/lib/promotions/smartPromotionBanner.test.ts \
+            src/lib/promotions/smartPromotionBanner.behavior.test.ts \
+            src/lib/promotions/hotPromotionGift.test.ts \
+            src/lib/promotions/hotPromotionGift.behavior.test.ts \
+            src/lib/promotions/promotionBuilderBridge.test.ts \
+            src/lib/wordpress/builderSectionDrafts.test.ts
+
+      - name: Install matching Playwright driver, without downloading Chromium
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+
+      - name: Run isolated Desktop/Mobile browser and layout QA
+        env:
+          SOURCE_DIR: source
+          EVIDENCE_DIR: smart-promotion-step6-evidence
+        run: node scripts/promotion-smart-banner-step6-qa.mjs
+
+      - name: Upload screenshots and machine-readable results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-promotion-step6-${{ github.run_id }}
+          path: smart-promotion-step6-evidence/
+          if-no-files-found: warn
+          retention-days: 7

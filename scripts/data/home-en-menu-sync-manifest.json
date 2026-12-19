@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "menu_id": 1675,
+  "expected_public_sha256": "5a3ed68566df146136f46ecb72c0e46d7d679cd4be1ccb68afcd016efdd18530",
+  "expected_item_ids": [
+    55263,
+    55264,
+    55265,
+    55266,
+    55267,
+    55268,
+    55269,
+    55270,
+    55271,
+    55272,
+    55273,
+    55274,
+    55275,
+    55276,
+    55277,
+    55278,
+    55279,
+    55280,
+    55281,
+    55282,
+    55283,
+    55284,
+    55285,
+    55286,
+    55287,
+    55288,
+    55289,
+    55290,
+    55291,
+    55292,
+    55293,
+    55294,
+    55295,
+    55296,
+    55297,
+    55298,
+    55299,
+    55300,
+    55301,
+    55302,
+    55303,
+    55304,
+    55305,
+    55306,
+    55307,
+    55308,
+    55309,
+    55310,
+    55311,
+    55312,
+    55313,
+    55314,
+    55315,
+    55316,
+    55317,
+    55318,
+    55319,
+    55320,
+    55321,
+    55322,
+    55323,
+    55324,
+    55325,
+    55326,
+    55327,
+    55328,
+    55329,
+    55330,
+    55331,
+    55332,
+    55333,
+    55334,
+    55335,
+    55336,
+    55337,
+    55338
+  ],
+  "mutations": {
+    "esc-menu-item-custom-url[55315]": "/dich-vu-thiet-ke-website-chuyen-nghiep",
+    "esc-menu-item-description[55276]": "ESC.vn offers high-speed, top-security hosting starting at just 22,000 VND/month. Register today to get exciting deals!"
+  },
+  "price_pages": {
+    "46983": {
+      "projection": {
+        "id": 46983,
+        "slug": "ecloud-hosting",
+        "acf": {
+          "action": "PublicPage",
+          "key": "ecloudhosting",
+          "product_lang": {
+            "value": "vi",
+            "label": "Tiếng Việt"
+          },
+          "origin_page_id": "",
+          "cssmore": ""
+        },
+        "description": "ESC.vn cung cấp hosting tốc độ cao, bảo mật tốt nhất với giá chỉ từ 22.000 VNĐ/tháng. Đăng ký ngay để nhận ưu đãi hấp dẫn!"
+      },
+      "expected_sha256": "7cd2f28e04b1fecdd74ceaa02b1fd7792fff998714e1d40b539732c51eab6488"
+    },
+    "46985": {
+      "projection": {
+        "id": 46985,
+        "slug": "ecloud-hosting-en",
+        "acf": {
+          "action": "PublicPage",
+          "key": "ecloudhosting",
+          "product_lang": {
+            "value": "en",
+            "label": "Tiếng Anh"
+          },
+          "origin_page_id": 46983,
+          "cssmore": ""
+        },
+        "description": "ESC.vn offers high-speed, top-security hosting starting at just 50,000 VND/month. Register today to get exciting deals!"
+      },
+      "expected_sha256": "61bdbcde8ebf59ebd1d370bd7f6811d19082912bd16470d7601774a3bf7ac0c0"
+    }
+  },
+  "rationale": {
+    "55315": "Keep custom link mode; correct only its observed malformed URL to the valid VN source destination. No EN page translation exists for that destination.",
+    "55276": "Add EN menu-only description override, changing the confirmed 50,000 VND/month fallback price to the VN menu position amount 22,000. Child pages and VN are unchanged."
+  },
+  "public_price_comparison": [
+    {
+      "key": "ecloudhosting",
+      "vn_item_id": 55200,
+      "en_item_id": 55276,
+      "vn_page_id": 46983,
+      "en_page_id": 46985,
+      "vn_description": "ESC.vn cung cấp hosting tốc độ cao, bảo mật tốt nhất với giá chỉ từ 22.000 VNĐ/tháng. Đăng ký ngay để nhận ưu đãi hấp dẫn!",
+      "en_description": "ESC.vn offers high-speed, top-security hosting starting at just 50,000 VND/month. Register today to get exciting deals!",
+      "vn_amounts": [
+        22000
+      ],
+      "en_amounts": [
+        50000
+      ],
+      "mismatch": true,
+      "menu_override_present_vn": false,
+      "menu_override_present_en": false
+    },
+    {
+      "key": "ecloudvps",
+      "vn_item_id": 55221,
+      "en_item_id": 55297,
+      "vn_page_id": 47087,
+      "en_page_id": 47089,
+      "vn_description": "eCloud VPS tốc độ cao, tài nguyên linh hoạt, giá chỉ từ 180.000 VNĐ/tháng. Hỗ trợ 24/7, uptime 99.99%. Đăng ký ngay tại ESC.vn để nhận ưu đãi.",
+      "en_description": "High-speed eCloud VPS with flexible resources starting at 180,000 VND/month. 24/7 technical support and 99.99% uptime SLA. Sign up now at ESC.vn for special offers.",
+      "vn_amounts": [
+        180000
+      ],
+      "en_amounts": [
+        180000
+      ],
+      "mismatch": false,
+      "menu_override_present_vn": false,
+      "menu_override_present_en": false
+    }
+  ],
+  "artifact_policy": "Only public REST snapshots and status outside runner. Full native controls/prepared state are ephemeral and must never be uploaded."
+}

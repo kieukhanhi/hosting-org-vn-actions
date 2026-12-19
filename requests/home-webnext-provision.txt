@@ -1,0 +1,2 @@
+source_sha=dd0c5a775b888ff308d6bf19a605493dc5ec3ba7
+reason=Move existing picker-created home_06 outside home_01 preview wrapper, preserve all old HTML, verify on reload

@@ -1,0 +1,37 @@
+name: ESC public Agent scope QA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-public-agent-scope-qa.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-public-agent-scope-qa
+  cancel-in-progress: false
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Read accepted PHP source SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(sed -n 's/^source_sha=//p' requests/esc-public-agent-scope-qa.txt | tail -1 | tr -d '\r')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "ESC_EXPECTED_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Verify public Agent scope
+        run: node scripts/esc-public-agent-scope-qa.mjs
+        env:
+          ESC_EXPECTED_SOURCE_SHA: ${{ env.ESC_EXPECTED_SOURCE_SHA }}

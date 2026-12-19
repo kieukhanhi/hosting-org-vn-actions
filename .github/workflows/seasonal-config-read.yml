@@ -1,0 +1,26 @@
+name: Seasonal config read
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-config-read.yml'
+      - '.github/scripts/seasonal-config-read.mjs'
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read Seasonal Theme config
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node .github/scripts/seasonal-config-read.mjs

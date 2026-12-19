@@ -1,0 +1,32 @@
+name: Vibe Host products and table
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vibe-host-products-table.yml'
+      - 'scripts/vibe-host-products-table.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-vibe-host-catalog
+  cancel-in-progress: false
+jobs:
+  configure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: mcr.microsoft.com/playwright:v1.64.0-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install browser client
+        run: npm install --prefix /tmp/esc-vibe-host --no-save --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Check and run catalog task
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          cp scripts/vibe-host-products-table.mjs /tmp/esc-vibe-host/run.mjs
+          node --check /tmp/esc-vibe-host/run.mjs
+          node /tmp/esc-vibe-host/run.mjs

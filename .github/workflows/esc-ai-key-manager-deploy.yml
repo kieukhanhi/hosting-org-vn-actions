@@ -1,0 +1,232 @@
+name: Deploy ESC AI Admin Agent and Model Manager
+on:
+  push:
+    branches: [main]
+    paths: ['requests/esc-ai-key-manager-deploy.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: escvn-ai-key-manager-php
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout deploy control
+        uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - name: Verify required deployment configuration
+        shell: bash
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_URL" && test -n "$FTP_SERVER" && test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD" && test -n "$SOURCE_REPO_PAT"
+      - name: Read immutable source SHA
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(sed -n 's/^source_sha=//p' control/requests/esc-ai-key-manager-deploy.txt | tail -1 | tr -d '\r')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Checkout WordPress source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Verify exact source and run regressions
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ steps.request.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          php -l wp-content/mu-plugins/esc-ai-key-manager.php
+          php -l wp-content/mu-plugins/esc-zz-agent-llm-manager.php
+          php -l wp-content/mu-plugins/esc-ai-admin-agent.php
+          php -l wp-content/mu-plugins/tests/esc-ai-key-manager-smoke.php
+          php -l wp-content/mu-plugins/tests/esc-llm-regression.php
+          php -l wp-content/mu-plugins/tests/esc-ai-admin-agent-regression.php
+          php wp-content/mu-plugins/tests/esc-ai-key-manager-smoke.php
+          php wp-content/mu-plugins/tests/esc-llm-regression.php
+          php wp-content/mu-plugins/tests/esc-ai-admin-agent-regression.php wp-content/mu-plugins/esc-ai-admin-agent.php
+      - name: Publish ESC AI Admin Agent, Key Manager and LLM Profiles by authenticated FTPS and verify remote SHA-256
+        shell: bash
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib, hashlib, os, re, ssl
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          admin = urlsplit(os.environ['WP_ADMIN_URL'])
+          if admin.scheme != 'https' or admin.hostname != 'admin.esc.vn' or admin.username or admin.password or admin.port not in (None,443):
+              raise ValueError('Refusing an unknown WordPress hosting target')
+          server = os.environ['FTP_SERVER'].strip()
+          if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]*', server):
+              raise ValueError('Invalid FTPS endpoint')
+          src = Path('source/wp-content/mu-plugins/esc-ai-key-manager.php')
+          expected = hashlib.sha256(src.read_bytes()).hexdigest()
+          ctx = ssl.create_default_context()
+          ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          if os.environ.get('ESC_FTPS_CA_PEM'):
+              ctx.load_verify_locations(cadata=os.environ['ESC_FTPS_CA_PEM'])
+          ftp = ftplib.FTP_TLS(context=ctx, timeout=25)
+          try:
+              ftp.connect(server, 21, timeout=25)
+              ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.set_pasv(True)
+              ftp.cwd('/domains/admin.esc.vn/public_html/wp-content/mu-plugins')
+              ftp.voidcmd('TYPE I')
+              final = 'esc-ai-key-manager.php'
+              stage = '.esc-ai-key-manager-' + expected[:16] + '.pending'
+              def remote_sha(name):
+                  sha = hashlib.sha256()
+                  ftp.retrbinary('RETR ' + name, sha.update, blocksize=262144)
+                  return sha.hexdigest()
+              try:
+                  existing = remote_sha(final)
+              except ftplib.error_perm as ex:
+                  if not str(ex).startswith('550'): raise
+                  existing = None
+              if existing == expected:
+                  print('ESC_AI_KEYS_FTPS=PASS already current sha_prefix=' + expected[:12])
+              else:
+                  with src.open('rb') as content:
+                      ftp.storbinary('STOR ' + stage, content, blocksize=262144)
+                  if remote_sha(stage) != expected:
+                      raise RuntimeError('Staged PHP checksum mismatch')
+                  backup = '.esc-ai-key-manager-' + existing[:16] + '.previous' if existing else None
+                  if backup:
+                      ftp.rename(final, backup)
+                  try:
+                      ftp.rename(stage, final)
+                      if remote_sha(final) != expected:
+                          raise RuntimeError('Production PHP checksum mismatch')
+                  except Exception:
+                      if backup:
+                          try:
+                              ftp.delete(final)
+                          except ftplib.error_perm:
+                              pass
+                          ftp.rename(backup, final)
+                      raise
+                  if backup:
+                      ftp.delete(backup)
+                  print('ESC_AI_KEYS_FTPS=PASS published, verified SHA-256 prefix=' + expected[:12])
+              llm_src = Path('source/wp-content/mu-plugins/esc-zz-agent-llm-manager.php')
+              llm_expected = hashlib.sha256(llm_src.read_bytes()).hexdigest()
+              llm_final = 'esc-zz-agent-llm-manager.php'
+              llm_stage = '.esc-llm-' + llm_expected[:16] + '.pending'
+              try:
+                  llm_current = remote_sha(llm_final)
+              except ftplib.error_perm as ex:
+                  if not str(ex).startswith('550'): raise
+                  llm_current = None
+              if llm_current != llm_expected:
+                  with llm_src.open('rb') as content:
+                      ftp.storbinary('STOR ' + llm_stage, content, blocksize=262144)
+                  if remote_sha(llm_stage) != llm_expected:
+                      raise RuntimeError('Staged LLM manager checksum mismatch')
+                  llm_backup = '.esc-llm-' + llm_current[:16] + '.previous' if llm_current else None
+                  if llm_backup: ftp.rename(llm_final, llm_backup)
+                  try:
+                      ftp.rename(llm_stage, llm_final)
+                      if remote_sha(llm_final) != llm_expected:
+                          raise RuntimeError('Production LLM manager checksum mismatch')
+                  except Exception:
+                      if llm_backup:
+                          try: ftp.delete(llm_final)
+                          except ftplib.error_perm: pass
+                          ftp.rename(llm_backup, llm_final)
+                      raise
+                  if llm_backup: ftp.delete(llm_backup)
+              print('ESC_LLM_PROFILES_FTPS=PASS sha_prefix=' + llm_expected[:12])
+
+              agent_src = Path('source/wp-content/mu-plugins/esc-ai-admin-agent.php')
+              agent_expected = hashlib.sha256(agent_src.read_bytes()).hexdigest()
+              agent_final = 'esc-ai-admin-agent.php'
+              agent_stage = '.esc-ai-admin-agent-' + agent_expected[:16] + '.pending'
+              try:
+                  agent_current = remote_sha(agent_final)
+              except ftplib.error_perm as ex:
+                  if not str(ex).startswith('550'): raise
+                  agent_current = None
+              if agent_current != agent_expected:
+                  with agent_src.open('rb') as content:
+                      ftp.storbinary('STOR ' + agent_stage, content, blocksize=262144)
+                  if remote_sha(agent_stage) != agent_expected:
+                      raise RuntimeError('Staged ESC AI Admin Agent checksum mismatch')
+                  agent_backup = '.esc-ai-admin-agent-' + agent_current[:16] + '.previous' if agent_current else None
+                  if agent_backup: ftp.rename(agent_final, agent_backup)
+                  try:
+                      ftp.rename(agent_stage, agent_final)
+                      if remote_sha(agent_final) != agent_expected:
+                          raise RuntimeError('Production ESC AI Admin Agent checksum mismatch')
+                  except Exception:
+                      if agent_backup:
+                          try: ftp.delete(agent_final)
+                          except ftplib.error_perm: pass
+                          ftp.rename(agent_backup, agent_final)
+                      raise
+                  if agent_backup: ftp.delete(agent_backup)
+              print('ESC_AI_ADMIN_AGENT_FTPS=PASS sha_prefix=' + agent_expected[:12])
+          finally:
+              try: ftp.quit()
+              except ftplib.all_errors: ftp.close()
+          PY
+      - name: Verify admin responds without a PHP fatal error
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://admin.esc.vn/wp-admin/)
+          case "$status" in
+            200|301|302|303) echo "ESC_AI_KEYS_ADMIN_HTTP=$status" ;;
+            *) echo "::error::Unexpected WP Admin HTTP $status"; exit 1 ;;
+          esac
+
+  qa:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Run authenticated ESC AI Admin Agent production QA
+        shell: bash
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+          node scripts/wordpress-ai-admin-agent-qa.mjs

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "request_id": "m365-en-20261202-mobile-verification",
+  "mode": "qa",
+  "copy_sha256": "8d535b504c0be57e42680b9625c9f5108ffec8ebae8e3be33bbfcb239823b404",
+  "guards_sha256": "535e471e29778ce626d21aa8c8522f71c81882216f8a4affeea8da4d2b69f2a6"
+}

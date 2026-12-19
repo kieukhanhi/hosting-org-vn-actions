@@ -1,0 +1,4 @@
+source_repo=ngocnhanvo/escvn-php
+source_branch=master
+source_sha=d83a69359fea1d3eb6067a516734cff3867c21a3
+reason=Sort ESC CV gallery and Manager by numeric CV ID descending (M100 before M99) before pagination; regression tested. M27-M76 batch prior deployment SUCCESS #39296137272. Do not alter active template versions.

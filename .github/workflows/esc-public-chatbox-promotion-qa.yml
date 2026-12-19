@@ -1,0 +1,42 @@
+name: ESC public chatbox promotion QA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-chatbox-promotion-qa.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-public-chatbox-promotion-qa
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read expected production source SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(sed -n 's/^source_sha=//p' requests/esc-chatbox-promotion-qa.txt | tail -1 | tr -d '\r')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "ESC_EXPECTED_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Verify production chatbox promotion CTA
+        run: node scripts/esc-public-chatbox-promotion-qa.mjs
+        env:
+          ESC_EXPECTED_SHA: ${{ env.ESC_EXPECTED_SHA }}

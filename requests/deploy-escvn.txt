@@ -1,0 +1,124 @@
+ESC_CONTENT_REBUILD request_id=contact-en-table-switch-20261201 source_sha=5d7a180b98f9543eec5d97587c74e73580303770 actions_before=35a2fe4efd7ac10a550fcef1b6b3a069a05917ed
+
+2026-12-01: Publish the owner-requested Contact EN form reference switch on WordPress page 47224: replace its contact_00 preview wrapper with [table id=contact_00_en /]. CMS guarded PLAN/APPLY and exact public readback PASS in run 46620727269. Preserve existing table data, contact_01, Vietnamese page and all other content. Rebuild the currently deployed Astro source using the signed production pipeline and automatic smoke; do not release newer master source changes.
+
+ESC_CONTENT_REBUILD request_id=home-en-domain-banner-20261201 source_sha=5d7a180b98f9543eec5d97587c74e73580303770 actions_before=ee935e9e23235e5e09a71b06dcc9e1c8aa7cfca8
+
+2026-12-01: Rebuild the already-live Astro source for the approved English /home banner image replacement only. Preserve the Vietnamese page and all English content outside this banner. Use the existing signed production pipeline and automatic postdeployment smoke. Do not release Astro master 265d3041f041a0f139a25d5300e7b75fc825cbc7.
+
+2026-12-01: Publish process WebP image in WordPress post 43889. CMS update/readback PASS run 46577896233; WordPress build trigger reported busy while no active production deployment was listed. Use existing signed production deploy workflow; no source or additional CMS changes.
+
+2026-12-01: Deploy approved English homepage synchronization from Vietnamese source. Astro master 5d7a180b98f9543eec5d97587c74e73580303770 (PR154 language/contact labels and PR155 table preview markers). WordPress English page257 and eight EN tables verified in run46568159279; Header EN corrections verified in run46568719375. Vietnamese source hashes and menu unchanged. Use existing signed production build/deploy pipeline, then verify /home and Vietnamese homepage, service prices/links, banner, WebNext, partners and responsive layout.
+
+2026-12-01: Production release request — Member cart no-key fix, PR #153, Astro master commit 2489d03a7515a1af1995771ae1920a5d6ecf93e4.
+Release via existing Deploy ESC Astro Production pipeline; no backend/API change.
+ESC CV blank click selection dismiss fix at top-level document (2026-10-16)
+Source repo ngocnhanvo/escvn-astro
+Source branches github/master identical
+Source SHA 4a732839d47a4a5b0d6468e70822b8e7ed3ed041
+Verified via https://github.com/ngocnhanvo/escvn-actions/actions/runs/38874090363
+Root cause: when clicking blank apparent canvas space, frame pointer trace was empty; outer-page click never reached iframe or the Builder root, leaving text-edit pencil visible.
+Fix: capture-phase top-level document pointerdown dismisses row ellipsis, outline, text-formatting pencil and avatar action for clicks outside the iframe, including floating overlays/footer and surrounding blank spaces. Native inside-iframe handlers remain.
+Deploy verified FTP ZIP upload/unzip on esc.vn and smoke tests, then Chromium regression.
+
+
+2026-10-16: Release user CV upload; source ngocnhanvo/escvn-astro @ github/master 601e09575cdb400577c59df78aa819da6908087a. Verified development CI https://github.com/ngocnhanvo/escvn-actions/actions/runs/38880929794. ZIP esc-cv-v1 editable; other safe ZIP HTML/PDF/image readonly. Existing CV publish remains demo-only. Smoke production after FTP.
+
+2026-10-16: Deploy CV Studio gallery server pagination (12 templates/page, numbered navigation, source SHA e124d2c42c9b5f48841efaa818589e07a15b11f3). WP pagination API deployed PASS run 38897375316; Astro QA PASS run 38897461930; PR ngocnhanvo/escvn-astro#111 merged. Check production smoke and public gallery.
+
+2026-10-16: Fix CV gallery pagination footer jump. Deploy master 5bc572f583b95e74d88bd082755b753be860821f, verified github CI run 38901924412, PR #112 merged; no WordPress changes. Preserve card heights and page anchor during fetch. Then run slow-response live Chromium test.
+
+2026-10-16: ESC CV upload guide and eligibility modal. Astro master eaeeaba2b6a5b26c75c6032982cbfc7d8c14bcb0 PR113; development QA SUCCESS run 38905696300. WordPress post 55473 published, cvstudio_02 upload_button added success run 38905464722. Deploy and verify browser popup/standalone HTML/guide link. No Member changes.
+
+2026-10-16: Fix escaped <img> code example displayed as actual image in WordPress post 55473 (esc.vn/huong-dan-chuan-hoa-mau-cv/). Source Astro master f9810ad4b02c5d59cce2e887198128b80e9f7eb5, merged PR114; github CI SUCCESS run 38909545313. Preserve <pre>/<code> entities, deploy FTP then strict Chromium DOM QA. No WordPress data changes.
+
+2026-10-16: Deploy CV Studio upload validation report and explicit safe read-only consent. Astro master bc825df03f7675c57a04c20dc525d1a2f949fda6, PR115, dev CI PASS run 38924060591. Verify file-line diagnostics, retry, copy report, readonly confirmation in Chromium after FTP. No WordPress changes.
+
+2026-10-17: CV Builder section-level ⋯ toolbar hover and pointer gap fix. Astro master 762302e21649c08298afd67dff28be5e1c22b543 PR116; dev unit/type/build SUCCESS run 38971157330. Only cvToolbar.ts and cvToolbar.test.ts touched, no PHP/WP/Member changes. Deploy production then run real Chromium section hover regression.
+
+2026-10-17: Follow-up fix from Chromium run 38972208494: prioritize hovering new CV section heading over old field ellipsis corridor. Astro master bdc81d3d748f9c318b72eb2e9a68de56dc39361b PR117, dev CI PASS 38972419458, only cvToolbar.ts/test. Deploy FTP, smoke, rerun CV section hover Chromium QA; no WordPress changes.
+
+2026-10-17: Final CV Builder hover correction: keep row ellipsis across its OWN section heading, still switch when entering a DIFFERENT section heading. Astro master 24928c68dbfff3ed4ca6258e024329f963863d3c PR118, dev QA PASS run 38973448668, Chromium reproduction 38973280925. Deploy FTP, smoke, rerun full Chromium QA. WP untouched.
+
+2026-10-17: CV Builder highlight selection shows only compact pencil, full toolbar only on click, partial range persists and returns to pencil after edits. Astro master 78fd62886c036c0efd06040317de7aa633605d47 via PR119; dev verify SUCCESS https://github.com/ngocnhanvo/escvn-actions/actions/runs/38975634893. Deploy FTP production, smoke, then run Chromium highlight QA. No PHP/WP changes.
+
+2026-10-17: ESC CV Builder export dropdown 'Tải CV' close on click outside (including same-origin CV preview iframe), plus Escape. Astro master 7de6e88669ac0dd36dc478182921cfa623a3730a, PR120, dev unit/check/build SUCCESS #38978472352. Deploy FTP, smoke, Chromium export-menu QA. No PHP/WordPress/Member changes.
+
+2026-10-17: Publish ESC CV via user-owned encrypted FTPS with server-side WP publisher. Astro master e955e3bbdd42048838ad284c747e05b4df93f9a2, PR121, dev build QA SUCCESS run 38981086590. WP REST backend deployed and verified run 38981350989. Replace mock Member demo with FTPS form; Member API remains pending. Deploy production, smoke and run safe mocked Chromium UI QA. Do not test real FTP credentials.
+
+2026-10-17: Deploy CV Studio AI prompt copy in upload criteria modal. Source ngocnhanvo/escvn-astro master merge SHA 1305cdaba09f4489782eceb4459f277b745ac956; PR #122. Development verify PASS https://github.com/ngocnhanvo/escvn-actions/actions/runs/38999300707 (unit tests, Astro checks, full build, SSR smoke). Add a button copying the complete ESC CV v1 eleven-section AI prompt and user-friendly clipboard feedback. Deploy to esc.vn via standard FTP ZIP/unzip; run separate production smoke.
+
+2026-10-17: Deploy ESC CV FTPS publish form UX fix (PR123). Astro source master 1b91d9e88d86772612d4fd688a733c7ba0ba0d1b. Development Verify #39002018259 PASS: unit tests, Astro check, full build, WP CV Studio contract and SSR smoke. WordPress publisher precise errors deploy #39001942485 PASS after resolving duplicate MU backup incident. UI: password eye, no backdrop close, ownership-gated submit, reject raw IP host with clear hint and validate static CV HTML. Deploy FTP and run mock-only Chromium QA.
+
+2026-10-17: Deploy hotfix CV FTPS HTML validator (PR124) source Astro master dfcd2055e4cda72221b01d07ce6f52d72eb42f4d. Before fix mocked Chromium QA #39002610736 caught harmless content= meta attribute falsely flagged as event handler. Unit+Astro+full build+SSR PASS #39002811223. Backend PHP counterpart deployed PASS #39002800500. Publish HTML safe metadata allowed; onload/onclick still refused. Run production deploy and post-deploy mock-only Chromium QA.
+
+2026-10-17: Deploy ESC CV FTPS one-domain form from Astro master merge PR #125, source SHA 1c8d1bfe23f9b820bbf80282b847e50dfa4422cc. Development Verify PASS https://github.com/ngocnhanvo/escvn-actions/actions/runs/39005312608. Domain entered once, auto derive ftp.<domain>; advanced FTPS hostname override for provider-specific TLS identity. PHP safe FTPS error classification master 5fc19420232d0bb4dd3abeb2054a7049e9e9c311 already deployed success https://github.com/ngocnhanvo/escvn-actions/actions/runs/39005275368. Build/deploy FTP and smoke test, then mock-only Chromium QA (no real credentials).
+
+2026-10-17: Deploy CV Studio explicit FTPS certificate inspection & fingerprint confirmation modal. Astro PR126 master SHA 2dc326d5c4812aaf4eecbee3cb13052fd09c32fc. Dev verification PASS #39008166180; backend certificate helper #39008015959 PASS live credential-free REST. SSL peer verify remains TRUE with single-transfer CA trust and pinned public key; signed 5-minute proof, no credentials in certificate preflight. Production smoke then Chromium UI QA with mocked FTPS (no actual passwords).
+
+2026-10-17: Production deploy CV Studio UTF-8 published HTML fix. escvn-astro master 24d24a30f00da54ab57cf536f5c454359a911bf7 PR127, Astro github branch synchronized same SHA, Dev verification PASS #39031232480 (unit tests, Astro check, full build, SSR smoke). renderCv inserts meta charset utf-8 as first head element in exported and FTPS-published HTML; strips conflicting old charset tags. Do not touch customer FTPS hosting or passwords; static CV previously uploaded must be republished by user. Verify production smoke then browser page. No backend changes.
+
+2026-10-17: Deploy CV Studio stepwise FTPS consent UX, Astro master 8aa6df64ecb6609b4fb8d319e3326d288b722083 merged PR128, github aligned. Development verification PASS run 39034049250. Remove duplicate bottom ownership checkbox; only verified SHA-256 certificate checkbox combines FTPS cert and publication ownership consent. Certificate inspection disabled without domain; publish disabled without checked and unexpired certificate, valid host, and complete FTP inputs; changing domain resets approval and discards stale preflight. Chromium mock-only QA script updated in escvn-actions. Deploy FTP production and run production smoke before mocked Chromium. No real CV or credentials in tests.
+
+2026-10-17: deploy CV Studio optional blank path to domain root; source escvn-astro master 7e61b0a3312084624dc88d91e5a2957a385f0ec8, PR #129 merged, dev github synchronized. Dev verify PASS #39037046583. UI warns root homepage index.html overwrite, requires separate confirmation and sends strict JSON true root_confirmed only when slug empty. PHP backend guard deployed PASS #39036808466. Windows VPS gateway.exe v0.2 upgrade is USER-ACTION PENDING; real homepage upload MUST NOT be attempted until updated executable installed on VPS. Chromium mocked QA pending. All FTP credentials omitted.
+
+2026-10-18: Deploy ESC CV Studio FTP support form (immediate support delivery; no email verification). Astro master c75bc2eb821e47c451b9891e8f05b3bbad9d82dc, PHP master 6d8ddc3f77bb3dbfde0f29d057ee9036f01fd409.
+
+2026-10-18: Release ESC Table domainfree_05 spotlight for /ten-mien-mien-phi linking to /tao-cv-truc-tuyen. Provision WP PASS #39103581775. Astro master 9c107ea0add112d31165e4016aed3a90943cbc89, merge PR #137. Verify on esc.vn after deploy.
+
+2026-10-18: Rebuild Astro master 9c107ea0add112d31165e4016aed3a90943cbc89 to move domainfree_05 to the last WordPress content section and hide CV Studio badge. WordPress edit PASS #39104402850; no frontend code changes.
+
+2026-10-18: Rebuild after ESC Table domainfree_01 link update. Replace 25 CV offer with 'Tạo CV online, website giới thiệu cá nhân miễn phí tại đây' linking to #esc-domainfree-cvstudio. WP edit PASS #39105082992; Astro master 9c107ea0add112d31165e4016aed3a90943cbc89 unchanged.
+
+2026-10-18: Rebuild Astro master 9c107ea0add112d31165e4016aed3a90943cbc89 after adding reduced-motion-aware smooth scrolling to domainfree page WordPress ACF cssmore (verified #39105840763). No Astro code modifications. Test target #esc-domainfree-cvstudio.
+
+2026-10-19: ESC CV Studio PDF upload preview and export layout parity. Astro master bd5eff0edc228b2b00dac8df62cf510982d816b2, merged PR #138. CSP allows blob: only for Builder iframe; PDF/PNG use preview viewport, PDF keeps correct aspect ratio. DEV unit QA #39203361869 PASS 15 tests. Validate browser PDF preview and downloaded PNG/PDF after FTP.
+
+2026-10-19: Deploy ESC CV Studio PDF-on-FTPS release: Astro github PR #139 merged to master 7fca55261920b760f0bb432415ffd82512a0c6e8, backend PHP escvn-php master 6363dc8d3cb39424740f416d7867ed00d2da850c deployed SUCCESS #39220427582, no-deploy PDF HMAC + FTPS gate PASS #39220639011. Windows Gateway EXE upgrade reported successful /health by owner. Preserve all PDF preview/export parity fixes from PR #138. Build Astro master via GitHub and FTP ZIP deploy to esc.vn, smoke verify live Builder PDF publish option. Do not send customer FTPS credentials or execute customer uploads in CI; production end-to-end customer PDF upload must be user-confirmed.
+
+2026-10-19: HOTFIX ESC CV Studio PDF FTPS filename guard — valid PDF 1.7 MB with Unicode Vietnamese name was rejected due double-escaped /\\.pdf$/ filename regex. Source Astro PR #140 merged master a11c16f075acbc8476b073d9107170ab986169c4. Guard now uses tested cvPublishPdfFileError; PHP and Windows FTPS Gateway unchanged. PDF focused QA PASS #39222395042, full Astro unit/check/build SSR PASS #39222419713. Deploy Astro master via normal build-FTP-zip pipeline, smoke check public site, then Chromium QA with mocked full PDF publish submit only (no real FTP, no customer credentials).
+
+2026-10-19 CV Studio image publication release: Astro github PR #141 merged master f9f3f0d851e8af77776c82f14d97d854d9ff719e. WordPress escvn-php master 9d7432f2cef632851e9133ef1abd23b3e5fc6ce5 deployed SUCCESS #39237679094, focused security tests #39237083757 PASS, full Astro dev build/SSR #39236887664 PASS. Add image format in existing FTPS form for one PNG/JPG/JPEG/WebP CV max 4MB. Preserve original HTML and PDF. Deploy normal production FTP ZIP and postdeploy smoke. Windows owner must install updated combined Gateway EXE before real image publishing; NO customer FTPS transfer in workflow.
+
+2026-10-19 Final ESC CV image publishing UI production polish. Correct obsolete demo-only wording and list PNG/JPG/WebP inside FTPS form. Astro branch github -> master PR #142 merged commit 09f3b0f046c61f991f711812f101a709b3812ddc. Full browser upload, certificate and publish of PNG JPEG WebP using intercepted mock endpoint PASS #39238165708, backend PHP live deployment PASS #39237679094, initial frontend deploy PASS #39237862290 and postdeploy smoke PASS #39238112328. Production ZIP deploy for the copy-only changes; customer must upgrade combined Windows Gateway before sending real images.
+
+2026-10-19 ESC CV Studio PNG/PDF visual parity fix. Astro dev github PR #143 merged production master fa13cc44cadbba981a9d3471164b20afd608b5f0; code confined to cvExport.ts and cvExport.test.ts. Export raster now captures the live Builder iframe instead of rendering a second detached clean document; cloned editor affordances hidden. One-page PDF MediaBox follows non-A4 CV aspect (M80) to avoid blank A4 area/different scaling. Existing HTML/FTP and WordPress unchanged. Unit/check/build SSR QA PASS #39243478183; M80 Chromium screenshot comparison + PNG/PDF aspect QA PASS #39244584312. Deploy Astro master via normal build/FTP ZIP, then production smoke.
+
+2026-10-19 ESC CV Studio M80 export layout bug: Astro github PR #144 merged to master b96bf3df03c947dbaa540af903b30680961332f2. Native browser SVG foreignObject raster uses the exact live iframe DOM layout, fixing html2canvas-painted heading border across the word Quỳnh. Both PNG and PDF share this same raster. Keep html2canvas fallback on unsupported browsers. Full unit/type/build SSR QA SUCCESS #39268400431. M80 image parity in dev SUCCESS #39268384814 with mean RGB 2.93 globally and 2.10 in affected header band. Deploy Astro production via GitHub FTP ZIP and run production smoke + M80 export parity; no changes to WordPress PHP or FTPS Gateway.
+
+2026-10-19 ESC CV Studio native PDF/image viewing UX. Astro development github PR #145 merged to master cab06f1754a3c17ef7c0315d70b41634b9d6ed11. Replace download actions for PDF/PNG with opening same locally generated PDF and image PNG as native browser viewer tabs (synchronous popup to bypass blockers), while source ZIP download remains unchanged. No WordPress/PHP, FTPS Gateway or actual customer hosting uploads. Unit/TS/build SSR PASS #39272585683, headed Chromium popup + MIME + no force-download + original PDF ratio PASS #39275346388. Deploy Astro production FTP ZIP via existing workflow and run smoke, then rerun browser verification on esc.vn.
+
+2026-11-09: Deploy new domains landing /ten-mien-moi/ from ngocnhanvo/escvn-astro master 91602ff03cddbf894039631eafb9b3ff7911d7c0. PHP CF7 bridge uploaded and live verified via Actions run 42563874868. Build with the existing ESC production pipeline, no other pipeline changes. Verify 5 FAQ, original CF7 consultation form, CTA /dang-ky-ten-mien, responsive and screenshot QA.
+2026-11-09: Rebuild identical Astro master 91602ff03cddbf894039631eafb9b3ff7911d7c0 after WordPress exact internal Rewrite /ten-mien-moi -> /ten-mien-moi/index.html was confirmed published as WP route #55534. Required to compile WP redirects into Astro runtime. Then rerun landing Chromium QA.
+2026-11-09: Polish /ten-mien-moi/ logo and original CF7 form full-width layout (hide CF7 hidden fieldset). Astro master fc9c2255ec3647d4eb2aa87496883077ea04f636, WordPress route #55534 unchanged. Deploy and rerun live desktop/tablet/mobile screenshot QA.
+2026-11-09: Deploy ESC Astro master with inherited global Quicksand font for /ten-mien-moi; source commit 1be123b2fbf29e97046c97fd3d1eab91e1eca0f2. Verify visual typography after release.
+2026-11-09: Rebuild /ten-mien-moi laptop hero banner with keyboard and floating .ON.VN, .AD.VN, .AP.VN labels; correct consultation illustration to .VN. Astro master 3b903ca8a855c7958ef25ee36fae54e2567f5269. Verify desktop/mobile and CF7 unchanged.
+2026-11-09: Deploy /ten-mien-moi hero original laptop artwork sourced from user banner and retain clickable CTA scrolling to #dang-ky-tu-van. Astro master 3a447e80d2a5cb5df650cf95520b3e607a3fcec8. Validate visual and CF7.
+2026-11-09: Deploy sharp SVG laptop artwork for /ten-mien-moi: replace blurry 400x255 embedded raster with true 760x480 vector. Astro master 5f12ac64accc39db905080880bd9dba1a3b99ddc, asset commit 79fa9857b732508bc5fbc9eacd2b4c270eb921a5. Hero layout/CTA unchanged. Verify responsive visual QA.
+2026-11-09: Publish /ten-mien-moi WordPress-uploaded full hero image /wp-content/uploads/2026/11/Ba-Ten-Mien-Moi-Trieu-Co-Hoi-Moi.png with functional HTML CTA anchor #dang-ky-tu-van (desktop overlay/mobile below). Astro master 7a93f9690a257621811eced04ae67f896adc8509. Verify WP image 200, font parity, responsive visual, and CF7 anchor.
+2026-11-09: Publish /ten-mien-moi banner URL update to /wp-content/uploads/2026/11/Ba-Ten-Mien-Moi-Trieu-Co-Hoi-Moi-1.png. Astro source master bc9f270def2a54e6da3fcf00432e304f48b8e547; preserve CTA #dang-ky-tu-van.
+2026-11-09: Deploy escvn-astro master 75792c7501b376dece95fd6f9c781a75c8d8cd43. /ten-mien-moi: retain WordPress PNG for laptop right panel, render all banner text and CTA as sharp responsive HTML; CTA #dang-ky-tu-van. Validate desktop/mobile visual and form anchor.
+2026-11-09: Deploy escvn-astro master 13b3385d54c6c50461ce6cb088c8a40c44b52033. New-domains hero: WordPress banner files only 1024x342; render right illustration at <= native height and use live HTML text/CTA to avoid blurry text and raster upscale. QA and retest.
+2026-11-09: Urgent restore /ten-mien-moi previous full-width WordPress banner with clickable consultation CTA. escvn-astro master cd1ceda7639cfa848685a947a6e33f9d9c8cccee, revert latest crisp-text and native-size image experiments. Rebuild production and verify.
+2026-11-10: Deploy CMS-managed /ten-mien-moi, WordPress published Page #55546, ESC Table tenmienmoi_00 (60 fields). Astro master 66b540a343c7150420155d15140f2bb54679c5d8. Keep original full-width banner and CF7, original route rewrite; verify production build and QA.
+2026-11-10: Deploy escvn-astro/master f442814 — fix /ten-mien-moi-on-ad-ap/ route.
+2026-11-10: Deploy escvn-astro/master cba59aced8f0135ea53f43abe6ceb614c8b2ffd7 (Tenmienmoi_00 TablePress refactor).
+2026-11-10: Deploy escvn-astro/master 266ba516 — remove redundant landing header.
+2026-11-10: Deploy escvn-astro/master 9741cb7 (restore shared ESC header on landing route).
+
+2026-11-14: Deploy HKD Google Maps integration, escvn-astro/master a376ccf6191a4635db43b8325edcc914d562cd6e. Google map rendering and draggable registration coordinates; preserve original UI, approved HKD dataset, and temporary Goong fallback until Google billing, browser API key and Map ID are configured in WordPress. PHP map-config source 5615ad65c2a8c15bdfd2c6721ccae29f1dbd1b90. Use existing ESC production pipeline, validate release, provider and registration form without writing test records.
+
+2026-11-14: Remove Goong fallback and use Google Maps only @ 604f147e3d8f92fa6c64f09bd1832014eba24c45. Scope: HKD map frontend, registration coordinate selection and CSP. PHP Google-only rollout requested separately.
+
+2026-11-14: Fix Google Maps without Map ID, preserve HKD markers and registration coordinates. Astro master b1a2ce6b39466a98e2e431c2dfbba42c40c20a21.
+
+2026-11-14: Allow unpkg.com in HKD-only connect-src for Google MarkerClusterer; leave Google Cloud API Key restrictions unchanged. Astro master b167d56919b81d6756de4d9d7498b6fdfd4df539.
+
+2026-11-24: Run the approved ESC production build pipeline to verify PSE-style build metrics and artifact checks from escvn-astro/master 37ef3f189d1cb23ddc61a07f7d463eca8ce8a676; retain FTP and unzip behavior, then check production smoke. Workflow revision 06726b1fd0cdc379051c92fed6c550d1bcb7d188.
+2026-11-24: Verify Python FTPS TLS, separate protected runtime env, HMAC-signed PHP staging and rollback on existing production pipeline escvn-actions/main 3d83aa40c13f3e6ab9d5721edafc5152750c9989 and escvn-astro/master 37ef3f189d1cb23ddc61a07f7d463eca8ce8a676; require production smoke PASS.
+2026-11-24: Production verification of signed public-asset ZIP delta on escvn-actions/main 665ba3e08b189e654daad1b4dc4f559783045179 with escvn-astro/master 37ef3f189d1cb23ddc61a07f7d463eca8ce8a676; require ZIP reuse metrics, HMAC/SHA staging, and WebNext homepage live smoke PASS.
+2026-11-25: Publish updated WordPress /khuyen-mai Black Friday card from CMS Page 606: Hosting/Email 70% code BFH2026; VPS 30% code BFV2026; email row before phone; remove BF2026 and semicolon. CMS readback passed in Actions #45537391102. Deploy existing escvn-astro/master SHA 37ef3f189d1cb23ddc61a07f7d463eca8ce8a676 via standard signed production pipeline; run Chromium desktop/mobile QA after deploy. WordPress Build Website reported an existing build lock without an active GitHub production run.
+
+2026-11-27: Deploy escvn-astro/master 0135ff27513d5912aae28f4cc1728c99fecbb9fc — remove website sample prices and add-to-cart links from Thietkeweb_01, preserve quick view and sample images. Verify production page /dich-vu-thiet-ke-website-chuyen-nghiep.
+
+2026-11-28: Deploy escvn-astro/master c083daf1135b861f8c89406a011f429804ad7305 — all reviewed DEV Member cart, pricing CTA, history, responsive header and scored accessibility fixes; retain master-only website sample changes. Production Member origin https://member.esc.vn with cart enabled; preserve TEST environment on github. Use existing signed production deployment workflow; verify live release, history link and cart endpoint without real customer orders.

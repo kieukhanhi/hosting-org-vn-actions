@@ -1,0 +1,85 @@
+name: Seasonal menu alignment browser QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-menu-alignment-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: 946ad4bc3eb2745e9bd22ef1a4bd51b2bbee5aa5
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Test seasonal label alignment on actual site without writes
+        run: |
+          mkdir -p evidence
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {renderChristmasEffect} from './source/src/lib/seasonal/christmasEffects.mjs';
+          const html=renderChristmasEffect('menu_background',{active:true,theme:'christmas',effects:{menu_background:true}});
+          const css=html.match(/<style>([\s\S]+)<\/style>/)[1];
+          const alignment=css.slice(css.indexOf('#main-header #desktop-menu'));
+          const browser=await chromium.launch();
+          try{
+            for(const path of ['/','/dang-ky-ten-mien'])for(const width of [1440,390]){
+              const p=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
+              assert.ok((await p.goto('https://esc.vn'+path,{waitUntil:'domcontentloaded',timeout:45000})).ok());
+              await p.evaluate(()=>document.fonts.ready);
+              await p.waitForFunction(()=>document.querySelector('#header-container')?.dataset.navMode);
+              const desktop=await p.locator('#header-container').getAttribute('data-nav-mode')==='desktop';
+              assert.equal(desktop,width>700,'navigation mode');
+              // Remove only the new alignment rules if this is run after deployment.
+              await p.evaluate(()=>{for(const s of document.querySelectorAll('style'))if(s.textContent.includes('.esc-xmas-menu-bg'))s.textContent=s.textContent.replace(/#main-header(?:\.shadow-lg)? #desktop-menu > div > \.mega-trigger\{[^}]*\}/g,'')});
+              const read=()=>p.locator('#main-header').evaluate(h=>{
+                const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+                const triggers=[...h.querySelectorAll('#desktop-menu > div > .mega-trigger')];
+                return {fixed:[h,h.querySelector('#header-container'),h.querySelector('[data-header-logo]'),h.querySelector('[data-header-actions]'),h.querySelector('#hamburger-btn'),...h.querySelectorAll('.mega-panel')].filter(Boolean).map(box),triggers:triggers.map(e=>{const range=document.createRange();const t=[...e.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(t)range.selectNode(t);const r=range.getBoundingClientRect();return {box:box(e),labelY:r.y,padding:[getComputedStyle(e).paddingTop,getComputedStyle(e).paddingBottom],href:e.getAttribute('href')}})};
+              });
+              for(const scrolled of [false,true]){
+                await p.evaluate(y=>window.scrollTo(0,y),scrolled?350:0);
+                await p.waitForFunction(s=>document.querySelector('#main-header').classList.contains('shadow-lg')===s,scrolled);
+                await p.waitForTimeout(400);
+                const before=await read();
+                const style=await p.addStyleTag({content:alignment});
+                const after=await read();
+                assert.deepEqual(after.fixed,before.fixed,'header/logo/actions/panels dimensions unchanged');
+                assert.equal(after.triggers.length,before.triggers.length);
+                if(desktop){
+                  for(let i=0;i<after.triggers.length;i++){
+                    const a=before.triggers[i],b=after.triggers[i];
+                    assert.deepEqual(b.box,a.box,'link hit box unchanged');
+                    assert.equal(b.href,a.href);
+                    assert.ok(Math.abs(b.labelY-a.labelY-(scrolled?8:12))<1,'label offset');
+                  }
+                  const parent=p.locator('#desktop-menu .mega-parent').first(),trigger=parent.locator('.mega-trigger'),panel=parent.locator('.mega-panel');
+                  await trigger.click();await panel.waitFor({state:'visible',timeout:5000});
+                  await panel.locator('.btn-close-mega').click();await panel.waitFor({state:'hidden',timeout:5000});
+                }else{
+                  const hamburger=p.locator('#hamburger-btn');await hamburger.click();await p.waitForFunction(()=>document.querySelector('#hamburger-btn').getAttribute('aria-expanded')==='true');await hamburger.click();await p.waitForFunction(()=>document.querySelector('#hamburger-btn').getAttribute('aria-expanded')==='false');
+                }
+                await p.mouse.move(0,0);await p.screenshot({path:'evidence/'+(path==='/'?'home':'domain')+'-'+width+'-'+scrolled+'.png',animations:'disabled'});
+                await style.evaluate(e=>e.remove());assert.deepEqual(await read(),before,'exact geometry and padding restoration');
+                console.log('MENU_ALIGNMENT '+JSON.stringify({path,width,scrolled,desktop,offset:desktop?(scrolled?8:12):0,status:'PASS'}));
+              }
+              await p.close();
+            }
+          }finally{await browser.close()}
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-menu-alignment-evidence
+          path: evidence/
+          retention-days: 7

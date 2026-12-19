@@ -1,0 +1,2 @@
+source_sha=906a4d0a885d54140e6cca94908af13feaa58dae
+reason=Release Seasonal Theme after the deployment checks pass with both season profiles

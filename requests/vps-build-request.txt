@@ -1,0 +1,1 @@
+ESC Full fresh production build to publish SSG source-level Dependency Contract marker changes after REST ESC Table deploy #50084984705 SUCCESS. Astro master fb90b0f1dfe043b4b94fce3ad006123739f262f9; WordPress master 9d52968919c52e003d3a16144a6faa09a420c56a. All custom API Mini gates stay OFF; Full fallback mandatory. Requested 2026-12-17.

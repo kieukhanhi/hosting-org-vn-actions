@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "target_page": {
+    "id": 47224,
+    "slug": "contact",
+    "expected_sha256": "3e30735a82195befd282f8b92dd4fd075f4bd9634388346d48143028513bdc20",
+    "expected_content_sha256": "ca281951196d27cc4df4fb8fa1531d88fd4337a6f66be29c78e206e265043d17"
+  },
+  "vietnamese_page_sha256": "d775838965b7debb7689284ae9ee8c044c4e0db32d535d4253eb4afc21afe5f6",
+  "table_sha256": {
+    "contact_00": "9e5533fd7a190dae06830cfb512f290e41deb4aa6dada66e6120af4cb6c6b6af",
+    "contact_00_en": "ceeccf31294cde397101e11a48f938509c3b889cae9a032723d744cbc3289817"
+  },
+  "old_wrapper_html": "<div class=\"tablepress-preview-wrap mceNonEditable\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"contact_00\"><img id=\"tablepress-img-contact_00\" class=\"tablepress-attached-image mceNonEditable mceEditable\" style=\"width: 489px; max-width: 100%; height: 404px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/08/contact_00.webp\" alt=\"Image for table contact_00\" data-table-id=\"contact_00\" /> <span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap;\">[table id=contact_00 /]</span></div>",
+  "new_shortcode": "[table id=contact_00_en /]"
+}

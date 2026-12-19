@@ -1,0 +1,29 @@
+name: ESC Agent RAG Live Chat QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-rag-live-chat-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-rag-live-chat-qa
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Checkout ESC Actions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate E2E QA script
+        run: python3 -m py_compile scripts/esc-rag-live-chat-qa.py
+      - name: Ask the live ESC chatbot and remove the QA-only session
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/esc-rag-live-chat-qa.py

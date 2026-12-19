@@ -1,0 +1,96 @@
+name: Seasonal theme configuration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-theme-config.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-seasonal-theme-config
+  cancel-in-progress: false
+jobs:
+  config:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Create disabled configuration and verify native table
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > seasonal-theme-config.mjs <<'SEASONAL_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn',TABLE='seasonal_theme_00';
+          const data=[["key","value"],["Khóa cấu hình","Giá trị"],["schema_version","1"],["enabled","false"],["active_theme","christmas"],["activation_mode","manual"],["start_at",""],["end_at",""],["timezone","Asia/Ho_Chi_Minh"],["display_scope","homepage"],["effects.logo_hat","true"],["effects.christmas_lights","true"],["effects.pine_decoration","true"],["effects.snowfall","false"],["effects.promotion_gift","true"],["performance.mobile_animation","false"],["performance.reduced_motion","true"],["performance.max_particles","8"],["performance.animation_duration","5"]];
+          const ev={scope:TABLE+' only; no Page, product, menu or build writes',created:0,verified:false};
+          mkdirSync('seasonal-evidence',{recursive:true});
+          const save=()=>writeFileSync('seasonal-evidence/result.json',JSON.stringify(ev,null,2));
+          const browser=await chromium.launch({headless:true});
+          try {
+           const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+           assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD,'WP access configuration missing');
+           assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST);
+           const context=await browser.newContext();
+           const page=await context.newPage();
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);
+            await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);
+           assert.ok(new URL(page.url()).pathname.startsWith('/wp-admin/')&&!await page.locator('#user_login').isVisible().catch(()=>false),'WP login did not complete; authentication or additional verification required');
+           const nonceRes=await context.request.get(HOST+'/wp-admin/admin-ajax.php?action=rest-nonce');assert.equal(nonceRes.status(),200);
+           const nonce=(await nonceRes.text()).trim();assert.match(nonce,/^[a-f0-9]{10}$/);
+           const tablePath='/wp-json/tablepress/v1/table/'+TABLE;
+           async function get(path){const r=await context.request.get(HOST+path,{headers:{'X-WP-Nonce':nonce,Accept:'application/json'},maxRedirects:0,timeout:30000});assert.equal(r.status(),200,'Read failed: '+path+' HTTP '+r.status());return r.json();}
+           const prefix='/wp-json/tablepress/v1/tables/prefix/seasonal_theme?per_page=100';
+           const list=await get(prefix);assert.ok(Array.isArray(list),'Invalid inventory');
+           ev.before=list.map(t=>t.id);save();
+           const existing=list.find(t=>t.id===TABLE);
+           function verify(t,expectedValues){
+            assert.equal(t.id,TABLE);assert.equal(String(t.meta?.api??''),'');
+            assert.deepEqual(t.fields.map(f=>f.key),['key','value']);
+            assert.equal(t.items.length,data.length-2);
+            assert.deepEqual(t.items.map(r=>String(r.key)).sort(),data.slice(2).map(r=>r[0]).sort());
+            if(expectedValues)assert.deepEqual(t.items.map(r=>[String(r.key),String(r.value??'')]),data.slice(2));
+           }
+           if(existing){verify(await get(tablePath),false);ev.skipped=1;}
+           else{
+            assert.equal(list.length,0,'Other seasonal tables exist; do not create duplicates');
+            await page.goto(HOST+'/wp-admin/admin.php?page=tablepress&action=import',{waitUntil:'domcontentloaded'});
+            const importNonce=await page.locator('input[name="_wpnonce"]').first().inputValue();assert.ok(importNonce.length>4);
+            const desired={id:TABLE,name:'ESC Seasonal Theme',description:'Cấu hình giao diện theo mùa; mặc định tắt',data,options:{table_head:true,table_foot:false,alternating_row_colors:false,row_hover:false,print_name:false,print_description:false,use_datatables:false}};
+            const imp=await context.request.post(HOST+'/wp-admin/admin-post.php',{form:{action:'tablepress_import',_wpnonce:importNonce,'import[source]':'form-field','import[form-field]':JSON.stringify(desired),'import[type]':'add','import[existing_table]':''},timeout:90000});
+            assert.equal(imp.status(),200,'Import failed');
+            const url=new URL(imp.url());assert.equal(url.origin,HOST);assert.equal(url.searchParams.get('message'),'success_import');
+            ev.created=1;ev.importedId=url.searchParams.get('table_id');save();
+            assert.equal(ev.importedId,TABLE,'Import returned different table ID; stop without touching any other record');
+            verify(await get(tablePath),true);
+           }
+           const final=await get(tablePath);verify(final,ev.created===1);
+           const after=await get(prefix);assert.deepEqual(after.map(t=>t.id),[TABLE]);
+           ev.verified=true;ev.keys=final.items.map(r=>r.key);ev.enabled=final.items.find(r=>r.key==='enabled')?.value;ev.status='CMS_READBACK_PASS';save();
+           console.log('SEASONAL_CONFIG_RESULT '+JSON.stringify(ev));
+          }catch(e){ev.status='PARTIAL';ev.error=String(e.message).slice(0,300);save();console.log('SEASONAL_CONFIG_RESULT '+JSON.stringify(ev));process.exitCode=1;}
+          finally{await browser.close();}
+          SEASONAL_SCRIPT
+          node --check seasonal-theme-config.mjs
+          node seasonal-theme-config.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-config-evidence
+          path: seasonal-evidence/
+          retention-days: 7

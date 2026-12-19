@@ -1,0 +1,1 @@
+Approve one protected re-attempt of the exact held Product revision after read-only HTTP retry safeguards. No edit and no Full Build.

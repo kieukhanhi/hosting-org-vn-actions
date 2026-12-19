@@ -1,0 +1,158 @@
+name: Update 8 reviewed Member Product IDs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/member-id-reviewed-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-member-product-id-acf-import
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Install matching Playwright client
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Update only explicitly reviewed ACF Member IDs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > member-id-reviewed-20261208.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          import { mkdirSync, writeFileSync } from 'node:fs';
+          const HOST = 'https://admin.esc.vn';
+          const WP_URL = process.env.WP_ADMIN_URL;
+          const USER = process.env.WP_ADMIN_USERNAME;
+          const PASS = process.env.WP_ADMIN_PASSWORD;
+          assert.ok(WP_URL && USER && PASS, 'Missing WordPress admin credentials');
+          assert.equal(new URL(WP_URL.includes('://') ? WP_URL : 'https://' + WP_URL).origin, HOST, 'Unexpected WordPress environment');
+          const targets = [[993,"124600","plesk-web-pro-edition-30-domains-vps"],[991,"124500","plesk-web-admin-edition-10-domains-vps"],[949,"101400","sectigo-positivessl-multi-domain-ev"],[771,"103100","globalsign-sans-ssl-1-sub-domain"],[768,"104000","symantec-secure-site"],[767,"104300","symantec-secure-site-pro-with-ev"],[766,"104100","symantec-secure-site-pro"],[764,"104200","symantec-secure-site-with-ev"]];
+          assert.equal(targets.length,8);
+          assert.equal(new Set(targets.map(r=>r[0])).size,8);
+          assert.ok(targets.every(r=>/^[1-9][0-9]*$/.test(r[1])));
+          const tidy = v => String(v ?? '').trim();
+          const output = 'member-id-20261208-evidence';
+          mkdirSync(output,{recursive:true});
+          const results = [];
+          const save = () => writeFileSync(output+'/result.json', JSON.stringify({results,changed:results.filter(r=>r.status==='UPDATED').length,skipped_unchanged:results.filter(r=>r.status==='UNCHANGED').length,temporary_created:0,cleanup_remaining:0},null,2));
+          const browser = await chromium.launch({headless:true});
+          const context = await browser.newContext();
+          const page = await context.newPage();
+          async function login() {
+            await page.goto(HOST + '/wp-admin/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+            if (await page.locator('#user_login').isVisible().catch(() => false)) {
+              await page.locator('#user_login').fill(USER);
+              await page.locator('#user_pass').fill(PASS);
+              const text = await page.locator('body').innerText();
+              const m = text.match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+              if (m) {
+                const value = m[2] === '+' ? +m[1] + +m[3] : m[2] === '-' ? +m[1] - +m[3] : +m[1] * +m[3];
+                const captcha = page.locator('#loginform input[name*="captcha" i], #loginform input[id*="captcha" i], #loginform input[name*="math" i], #loginform input[type="number"]').first();
+                assert.ok(await captcha.count(), 'Unsupported CAPTCHA');
+                await captcha.fill(String(value));
+              }
+              await Promise.all([
+                page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }),
+                page.locator('#wp-submit').click()
+              ]);
+            }
+            assert.ok(!page.url().includes('wp-login.php'), 'WordPress login failed');
+            assert.ok(page.url().startsWith(HOST), 'Unexpected login redirect');
+          }
+          
+          async function getNonce() {
+            const answer = await page.evaluate(async () => {
+              const response = await fetch('/wp-admin/admin-ajax.php?action=rest-nonce', { credentials: 'same-origin', cache: 'no-store' });
+              return { http: response.status, nonce: (await response.text()).trim() };
+            });
+            assert.equal(answer.http, 200, 'WordPress REST nonce endpoint failed');
+            assert.match(answer.nonce, /^[a-f0-9]{10}$/, 'WordPress REST nonce invalid');
+            return answer.nonce;
+          }
+          
+          async function apiProduct(id, nonce, data = null) {
+            return page.evaluate(async ({ id, nonce, data }) => {
+              const options = { credentials: 'same-origin', cache: 'no-store', headers: { 'X-WP-Nonce': nonce, Accept: 'application/json' } };
+              if (data) {
+                options.method = 'POST';
+                options.headers['Content-Type'] = 'application/json';
+                options.body = JSON.stringify({ acf: data });
+              }
+              const response = await fetch('/wp-json/wp/v2/product/' + id + '?_fields=id,title,slug,status,acf,prices', options);
+              const body = await response.json().catch(() => ({}));
+              return { status: response.status, body };
+            }, { id, nonce, data });
+          }
+          
+          
+          function checkTarget(record,id,expected,slug) {
+            assert.equal(record.id,id,'Mismatched record ID');
+            assert.equal(record.status,'publish','Unexpected post status '+id);
+            assert.ok(record.slug===slug || record.slug===slug+'-vi','Unexpected slug '+id+': '+record.slug);
+            assert.ok(record.acf && Object.hasOwn(record.acf,'member_product_id'),'Missing ACF field '+id);
+            assert.ok(!tidy(record.acf.member_product_id) || tidy(record.acf.member_product_id)===expected,'Existing different ID '+id);
+          }
+          function protectedFields(record) {
+            const {member_product_id,...acf}=record.acf;
+            return {title:record.title,slug:record.slug,status:record.status,acf,prices:record.prices};
+          }
+          try {
+            await login();
+            const nonce=await getNonce();
+            const backup=[];
+            for (const [id,expected,slug] of targets) {
+              const r=await apiProduct(id,nonce);
+              assert.equal(r.status,200,'Preflight HTTP '+id+' '+r.status);
+              checkTarget(r.body,id,expected,slug);
+              backup.push({id,slug:r.body.slug,before:tidy(r.body.acf.member_product_id),expected});
+            }
+            writeFileSync(output+'/backup.json',JSON.stringify(backup,null,2));
+            console.log('PREFLIGHT_PASS targets=8');
+            for (const [id,expected,slug] of targets) {
+              try {
+                const before=await apiProduct(id,nonce);
+                assert.equal(before.status,200,'Read HTTP '+id);
+                checkTarget(before.body,id,expected,slug);
+                const prior=tidy(before.body.acf.member_product_id);
+                if(prior!==expected) {
+                  const update=await apiProduct(id,nonce,{member_product_id:expected});
+                  assert.equal(update.status,200,'Update HTTP '+id+' '+update.status);
+                }
+                const after=await apiProduct(id,nonce);
+                assert.equal(after.status,200,'Readback HTTP '+id);
+                assert.equal(tidy(after.body.acf.member_product_id),expected,'Readback mismatch '+id);
+                assert.deepEqual(protectedFields(after.body),protectedFields(before.body),'Protected fields changed '+id);
+                const result={id,expected,before:prior,after:tidy(after.body.acf.member_product_id),status:prior===expected?'UNCHANGED':'UPDATED'};
+                results.push(result);console.log('MEMBER_ID_RESULT '+JSON.stringify(result));save();
+              } catch(error) {
+                results.push({id,expected,status:'ERROR',reason:String(error.message).slice(0,300)});
+                save();console.error('MEMBER_ID_ERROR id='+id+' '+String(error.message).slice(0,300));
+                throw error;
+              }
+            }
+            assert.equal(results.length,8);
+            console.log('MEMBER_ID_SUMMARY '+JSON.stringify({verified:results.length,changed:results.filter(r=>r.status==='UPDATED').length,skipped_unchanged:results.filter(r=>r.status==='UNCHANGED').length,temporary_created:0,cleanup_remaining:0}));
+          } finally { save(); await context.close(); await browser.close(); }
+          
+          JS
+          node --check member-id-reviewed-20261208.mjs
+          node member-id-reviewed-20261208.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: member-id-reviewed-20261208
+          path: member-id-20261208-evidence/
+          retention-days: 14

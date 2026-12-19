@@ -1,0 +1,2 @@
+astro=ngocnhanvo/escvn-astro@master
+php=ngocnhanvo/escvn-php@master

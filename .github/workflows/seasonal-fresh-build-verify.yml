@@ -1,0 +1,42 @@
+name: Seasonal fresh build verify
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-fresh-build-verify.yml'
+      - '.github/scripts/seasonal-touch-for-fresh-build.mjs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: seasonal-fresh-build-verify
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Create real Seasonal TablePress delta without changing final config
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node .github/scripts/seasonal-touch-for-fresh-build.mjs
+      - name: Trigger normal WordPress production build (not force)
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          WP_BUILD_FORCE: '0'
+        run: node scripts/wordpress-build-trigger-e2e.mjs
+      - name: Verify public menu background after fresh delta build
+        run: node .github/scripts/seasonal-public-verify.mjs

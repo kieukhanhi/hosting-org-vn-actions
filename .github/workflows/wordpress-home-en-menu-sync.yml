@@ -1,0 +1,95 @@
+name: Sync approved ESC English header menu
+
+on:
+  push:
+    branches: [main]
+    paths: [requests/home-en-menu-sync.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-wordpress-home-en-menu-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the request and scoped manifest without network
+        id: config
+        run: |
+          python3 -m py_compile scripts/wordpress-home-en-menu-sync.py
+          python3 scripts/wordpress-home-en-menu-sync.py --workflow-config --manifest scripts/data/home-en-menu-sync-manifest.json --request-file requests/home-en-menu-sync.json
+      - name: Prepare a guarded plan with ephemeral private menu controls
+        id: plan
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          APPROVED_MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-menu-sync.py --mode plan --manifest scripts/data/home-en-menu-sync-manifest.json --manifest-sha256 "$APPROVED_MANIFEST_SHA256" --state-dir "$RUNNER_TEMP/esc-home-en-menu-private" --prepared "$RUNNER_TEMP/esc-home-en-menu-private/prepared.json" --output-dir artifacts/home-en-menu-public
+      - name: Validate public hashes and artifact whitelist before upload
+        env:
+          APPROVED_MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-menu-sync.py --manifest scripts/data/home-en-menu-sync-manifest.json --manifest-sha256 "$APPROVED_MANIFEST_SHA256" --validate-public-artifacts artifacts/home-en-menu-public --artifact-stage before
+      - name: Preserve only anonymous public REST evidence before any write
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-menu-public-before-${{ github.run_id }}
+          path: |
+            artifacts/home-en-menu-public/public-menu-before.json
+            artifacts/home-en-menu-public/public-price-evidence.json
+            artifacts/home-en-menu-public/status.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Apply only the two approved EN menu controls
+        id: apply
+        if: steps.config.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          APPROVED_MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-menu-sync.py --mode apply --manifest scripts/data/home-en-menu-sync-manifest.json --manifest-sha256 "$APPROVED_MANIFEST_SHA256" --state-dir "$RUNNER_TEMP/esc-home-en-menu-private" --prepared "$RUNNER_TEMP/esc-home-en-menu-private/prepared.json" --output-dir artifacts/home-en-menu-public
+      - name: Validate the result status and any public after snapshot
+        id: public_result
+        if: always() && (steps.apply.outcome == 'success' || steps.apply.outcome == 'failure')
+        env:
+          APPROVED_MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-menu-sync.py --manifest scripts/data/home-en-menu-sync-manifest.json --manifest-sha256 "$APPROVED_MANIFEST_SHA256" --validate-public-artifacts artifacts/home-en-menu-public --artifact-stage result
+      - name: Preserve only allowlisted result status
+        if: always() && steps.public_result.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-menu-public-result-${{ github.run_id }}
+          path: artifacts/home-en-menu-public/status.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve the verified public menu after snapshot
+        if: always() && steps.public_result.outcome == 'success' && steps.public_result.outputs.verified == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-menu-public-after-${{ github.run_id }}
+          path: artifacts/home-en-menu-public/public-menu-after.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Discard all ephemeral private menu controls
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          directory = Path(os.environ['RUNNER_TEMP']) / 'esc-home-en-menu-private'
+          if directory.exists():
+              shutil.rmtree(directory)
+          PY

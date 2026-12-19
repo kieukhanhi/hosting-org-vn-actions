@@ -1,0 +1,41 @@
+name: SSL data source contract QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ssl-phase4-contract.yml'
+      - 'scripts/ssl-phase4-contract-qa.mjs'
+      - 'scripts/data/member-products.json'
+      - 'requests/ssl-phase4-selector-regression.txt'
+  workflow_dispatch:
+  schedule:
+    - cron: '0 1 * * 1' # 08:00 Monday Vietnam
+permissions:
+  contents: read
+concurrency:
+  group: esc-ssl-source-contract
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Use matching Playwright client, no browser re-download
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read WordPress source and compare all SSL category/detail pages
+        run: |
+          node --check scripts/ssl-phase4-contract-qa.mjs
+          node scripts/ssl-phase4-contract-qa.mjs all
+      - name: Publish safe QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-phase4-contract-evidence
+          path: ssl-phase4-contract-evidence/
+          retention-days: 30
+          if-no-files-found: warn

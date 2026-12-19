@@ -1,0 +1,95 @@
+name: Synchronize Multi-Domain SSL products
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-multidomain-sync.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: esc-ssl-priority
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 50
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Install matching browser client and check syntax
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-multidomain-sync.mjs
+          node --check scripts/wordpress-build-trigger-e2e.mjs
+      - name: Apply Multi-Domain corrections and verify protected fields
+        run: node scripts/ssl-multidomain-sync.mjs apply
+      - name: Trigger existing WordPress production build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(cat ssl-multidomain-evidence/changed.txt)" = 0 ]; then
+            echo 'NO_CHANGES' > ssl-multidomain-evidence/build-trigger.log
+            exit 0
+          fi
+          date -u +%Y-%m-%dT%H:%M:%SZ > ssl-multidomain-evidence/dispatch-after.txt
+          node scripts/wordpress-build-trigger-e2e.mjs | tee ssl-multidomain-evidence/build-trigger.log
+      - name: Verify exact production build completion
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, pathlib
+          root=pathlib.Path('ssl-multidomain-evidence')
+          log=(root/'build-trigger.log').read_text()
+          if 'NO_CHANGES' in log:
+              print('BUILD_SKIPPED unchanged data')
+              raise SystemExit(0)
+          if 'WORDPRESS_DIRECT_QA_PASS' in log:
+              print('BUILD_SUCCESS direct VPS status verified by existing trigger')
+              raise SystemExit(0)
+          if 'WordPress Build Website accepted the GitHub dispatch:' not in log:
+              raise RuntimeError('No accepted production build trigger')
+          token=os.environ.get('SOURCE_REPO_PAT')
+          if not token: raise RuntimeError('Production build accepted but status read credential unavailable')
+          base='https://api.github.com/repos/webnvnesc/vps-buildweb/actions'
+          headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'}
+          def get(path):
+              with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=20) as r:
+                  return json.load(r)
+          after=(root/'dispatch-after.txt').read_text().strip()
+          deadline=time.monotonic()+120
+          while time.monotonic()<deadline:
+              runs=[r for r in get('/workflows/build-esc.yml/runs?event=repository_dispatch&per_page=20')['workflow_runs'] if r['created_at']>=after]
+              if len(runs)>1: raise RuntimeError('Ambiguous production dispatch')
+              if runs: break
+              time.sleep(5)
+          else: raise RuntimeError('Production dispatch run not found within deadline')
+          run=runs[0]; rid=run['id']
+          (root/'production-run.json').write_text(json.dumps({'id':rid,'url':run['html_url']}))
+          print('BUILD_TRIGGERED',rid,run['html_url'],flush=True)
+          deadline=time.monotonic()+1800
+          while time.monotonic()<deadline:
+              r=get('/runs/'+str(rid))
+              print('BUILD_STATUS',rid,r['status'],r.get('conclusion'),flush=True)
+              if r['status']=='completed':
+                  if r['conclusion']!='success': raise RuntimeError('BUILD_FAILED '+str(r['conclusion']))
+                  print('BUILD_SUCCESS',rid,flush=True);break
+              time.sleep(10)
+          else: raise RuntimeError('BUILD_TIMEOUT '+str(rid))
+          PY
+      - name: Verify public detail and category cards on desktop and mobile
+        run: node scripts/ssl-multidomain-sync.mjs qa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ssl-multidomain-evidence
+          path: ssl-multidomain-evidence/
+          retention-days: 30
+          if-no-files-found: warn

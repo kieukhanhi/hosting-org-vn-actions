@@ -1,0 +1,102 @@
+name: Switch the English Contact form to its existing EN table
+
+on:
+  push:
+    branches: [main]
+    paths: [requests/contact-en-table-switch.json]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare a guarded plan or apply only the form reference switch
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      manifest_sha256:
+        description: SHA-256 of scripts/data/contact-en-table-switch-manifest.json
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-wordpress-contact-en-table-switch
+  cancel-in-progress: false
+
+jobs:
+  contact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the narrow request and manifest without network
+        id: config
+        env:
+          REQUESTED_MODE: ${{ inputs.mode || 'plan' }}
+          REQUESTED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          python3 -m py_compile scripts/wordpress-contact-en-table-switch.py
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            python3 scripts/wordpress-contact-en-table-switch.py --workflow-config --manifest scripts/data/contact-en-table-switch-manifest.json --request-file requests/contact-en-table-switch.json
+          else
+            python3 scripts/wordpress-contact-en-table-switch.py --workflow-config --manifest scripts/data/contact-en-table-switch-manifest.json --mode "$REQUESTED_MODE" --manifest-sha256 "$REQUESTED_MANIFEST_SHA256"
+          fi
+      - name: Prepare page47224 form reference plan with an ephemeral private backup
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-contact-en-table-switch.py --mode plan --manifest scripts/data/contact-en-table-switch-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-contact-en-table-switch/prepared.json" --output-dir artifacts/contact-en-table-switch
+      - name: Validate the public artifact whitelist before any write
+        env:
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-contact-en-table-switch.py --validate-public-output --manifest scripts/data/contact-en-table-switch-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --output-dir artifacts/contact-en-table-switch
+      - name: Preserve only public rendered content before applying
+        uses: actions/upload-artifact@v4
+        with:
+          name: contact-en-table-switch-public-before-${{ github.run_id }}
+          path: artifacts/contact-en-table-switch/public-backup.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Switch only the approved English Contact form reference
+        if: steps.config.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-contact-en-table-switch.py --mode apply --manifest scripts/data/contact-en-table-switch-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-contact-en-table-switch/prepared.json" --output-dir artifacts/contact-en-table-switch
+      - name: Revalidate only public output and fixed status fields
+        if: always() && steps.config.outcome == 'success'
+        id: public_check
+        env:
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-contact-en-table-switch.py --validate-public-output --manifest scripts/data/contact-en-table-switch-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --output-dir artifacts/contact-en-table-switch
+      - name: Preserve the allowlisted status
+        if: always() && steps.public_check.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: contact-en-table-switch-public-status-${{ github.run_id }}
+          path: artifacts/contact-en-table-switch/public-status.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Discard the ephemeral private snapshot
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          directory = Path(os.environ["RUNNER_TEMP"]) / "esc-contact-en-table-switch"
+          for name in ("prepared.json", "prepared.json.tmp"):
+              (directory / name).unlink(missing_ok=True)
+          if directory.exists():
+              directory.rmdir()
+          PY

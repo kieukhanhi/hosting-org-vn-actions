@@ -1,0 +1,250 @@
+name: ESC Sitemap / Robots / LLMs (independent)
+
+on:
+  workflow_dispatch:
+
+    inputs:
+      source_ref:
+        description: 'Astro source branch (production publishing requires master)'
+        required: true
+        type: choice
+        default: github
+        options:
+          - github
+          - master
+      publish:
+        description: 'Publish ONLY sitemap.xml, robots.txt and llms.txt over verified FTPS'
+        required: true
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'requests/sitemap-escvn.txt'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: escvn-actions-sitemap
+  cancel-in-progress: false
+
+jobs:
+  sitemap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout release controls (read-only)
+        uses: actions/checkout@v4
+        with:
+          path: actions-hub
+          persist-credentials: false
+
+      - name: Resolve explicit sitemap publish request
+        id: intent
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          PUBLISH: ${{ inputs.publish }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_REPO_PAT"
+          if [ "$EVENT_NAME" = 'push' ]; then
+            request=actions-hub/requests/sitemap-escvn.txt
+            grep -Fxq 'action=publish-seo-files' "$request"
+            grep -Fxq 'source_ref=master' "$request"
+            grep -Fxq 'publish=true' "$request"
+            SOURCE_REF=master
+            PUBLISH=true
+          else
+            SOURCE_REF="${SOURCE_REF:-github}"
+            PUBLISH="${PUBLISH:-false}"
+          fi
+          if [ "$PUBLISH" = 'true' ] && [ "$SOURCE_REF" != 'master' ]; then
+            echo 'Production SEO files may only be published from escvn-astro/master.' >&2
+            exit 1
+          fi
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Sitemap request: source=$SOURCE_REF publish=$PUBLISH"
+
+      - name: Checkout Astro source (no build)
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: ${{ steps.intent.outputs.source_ref }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Synchronize sitemap / robots / llms from WordPress
+        working-directory: source
+        shell: bash
+        env:
+          ESC_ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          set -euo pipefail
+          test -n "$ESC_ENV_FILE" || { echo 'Missing ENV_FILE needed to access WordPress.' >&2; exit 1; }
+          printf '%s\n' "$ESC_ENV_FILE" > .env
+          set -a
+          source .env
+          set +a
+          test -n "${WC_URL:-}" || { echo 'Missing WC_URL.' >&2; exit 1; }
+          node scripts/sync-wordpress-seo.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlparse
+          import xml.etree.ElementTree as ET
+          xml=ET.parse('public/sitemap.xml')
+          urls=[(x.text or '') for x in xml.findall('.//{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+          assert len(urls) > 5, 'WordPress sitemap unexpectedly small'
+          assert len(urls) == len(set(urls)), 'Duplicate sitemap entries'
+          assert all(urlparse(u).hostname == 'esc.vn' for u in urls), 'Foreign domain in sitemap'
+          assert 'https://esc.vn/' in urls, 'Missing homepage'
+          assert 'Sitemap: https://esc.vn/sitemap.xml' in Path('public/robots.txt').read_text()
+          assert Path('public/llms.txt').is_file(), 'Missing llms.txt'
+          print(f'Validated {len(urls)} WordPress sitemap URLs.')
+          PY
+
+      - name: Guard against unexpected SEO URL loss
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          try:
+              request=urllib.request.Request('https://esc.vn/sitemap.xml', headers={'Cache-Control':'no-cache'})
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  old=ET.fromstring(response.read())
+          except Exception as exc:
+              raise SystemExit(f'Cannot verify existing public sitemap before SEO publish: {exc}')
+          new=ET.parse('public/sitemap.xml').getroot()
+          tag='{http://www.sitemaps.org/schemas/sitemap/0.9}loc'
+          old_urls={node.text for node in old.iter(tag) if node.text}
+          new_urls={node.text for node in new.iter(tag) if node.text}
+          if len(new_urls) < len(old_urls) * 0.7:
+              raise SystemExit(f'Unexpected sitemap URL drop: {len(old_urls)} -> {len(new_urls)}')
+          print(f'SEO URL GUARD PASS previous={len(old_urls)} WordPress={len(new_urls)}')
+          PY
+
+      - name: Store independent sitemap artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: escvn-sitemap-robots
+          path: |
+            source/public/sitemap.xml
+            source/public/robots.txt
+            source/public/llms.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish only the three SEO files over authenticated FTPS
+        if: ${{ steps.intent.outputs.publish == 'true' }}
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib
+          import hashlib
+          import os
+          import runpy
+          from pathlib import Path
+
+          names = ('sitemap.xml', 'robots.txt', 'llms.txt')
+          sources = {name: Path('source/public') / name for name in names}
+          for name, path in sources.items():
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise RuntimeError('Missing or empty generated SEO file: ' + name)
+
+          # Reuse the authenticated FTPS connector and production-target guard.
+          connect = runpy.run_path('actions-hub/scripts/esc-ftps-upload.py')['connect']
+          ftp = connect()
+          # Astro standalone serves static assets from public_html/client.
+          ftp.cwd('client')
+          staged = []
+          try:
+              for name, path in sources.items():
+                  tmp = f".esc-seo-{os.environ['GITHUB_RUN_ID']}-{name}.stage"
+                  with path.open('rb') as stream:
+                      ftp.storbinary('STOR ' + tmp, stream)
+                  staged.append(tmp)
+                  if ftp.size(tmp) != path.stat().st_size:
+                      raise RuntimeError('FTPS staging size mismatch for ' + name)
+              for name, path in sources.items():
+                  tmp = f".esc-seo-{os.environ['GITHUB_RUN_ID']}-{name}.stage"
+                  backup = f".esc-seo-{os.environ['GITHUB_RUN_ID']}-{name}.backup"
+                  try:
+                      ftp.rename(name, backup)
+                      had_backup = True
+                  except ftplib.error_perm as exc:
+                      if not str(exc).startswith('550'):
+                          raise
+                      had_backup = False
+                  try:
+                      ftp.rename(tmp, name)
+                      remote_digest = hashlib.sha256()
+                      ftp.retrbinary('RETR ' + name, remote_digest.update)
+                      local_digest = hashlib.sha256(path.read_bytes()).digest()
+                      if remote_digest.digest() != local_digest:
+                          raise RuntimeError('FTPS readback checksum mismatch for ' + name)
+                  except Exception:
+                      if had_backup:
+                          try:
+                              ftp.delete(name)
+                          except ftplib.error_perm:
+                              pass
+                          ftp.rename(backup, name)
+                      raise
+                  if had_backup:
+                      ftp.delete(backup)
+                  print(f'PUBLISHED client/{name}: {path.stat().st_size} bytes, verified FTPS SHA256')
+          finally:
+              for tmp in staged:
+                  try:
+                      ftp.delete(tmp)
+                  except ftplib.error_perm:
+                      pass
+              try:
+                  ftp.quit()
+              except ftplib.all_errors:
+                  ftp.close()
+          PY
+
+      - name: Verify published SEO URLs return the expected content
+        if: ${{ steps.intent.outputs.publish == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          for file in sitemap.xml robots.txt llms.txt; do
+            url="https://esc.vn/${file}?release_check=${GITHUB_RUN_ID}"
+            status="$(curl --location --silent --show-error --connect-timeout 10 --max-time 30 \
+              --header 'Cache-Control: no-cache' --output "$tmp" --write-out '%{http_code}' "$url")"
+            if [ "$status" != '200' ]; then
+              echo "::error::Public ${file} returned HTTP ${status}"
+              exit 1
+            fi
+            case "$file" in
+              sitemap.xml) grep -Fq '<urlset' "$tmp" && grep -Fq '<loc>' "$tmp" ;;
+              robots.txt) grep -Fq 'Sitemap: https://esc.vn/sitemap.xml' "$tmp" ;;
+              llms.txt) grep -Fq '# ESC.vn' "$tmp" ;;
+            esac || { echo "::error::Public ${file} contains unexpected content"; exit 1; }
+            echo "PUBLIC_HTTPS_PASS ${file} bytes=$(wc -c < "$tmp") HTTP=${status}"
+          done

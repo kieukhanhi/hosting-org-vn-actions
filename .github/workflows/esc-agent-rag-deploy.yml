@@ -1,0 +1,263 @@
+name: Deploy ESC Agent Local RAG PHP
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-agent-rag-deploy.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: escvn-php-rag-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout deploy control
+        uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - name: Resolve and verify immutable source revision
+        shell: bash
+        id: source
+        working-directory: control
+        run: |
+          set -euo pipefail
+          sha=$(sed -n 's/^source_sha=//p' requests/esc-agent-rag-deploy.txt | tail -1 | tr -d '\r')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Validate required deployment secrets
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          test -n "$FTP_SERVER" && test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD" && test -n "$SOURCE_REPO_PAT"
+      - name: Checkout WordPress source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Verify source and run RAG smoke tests
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          php -l wp-content/mu-plugins/esc-agent.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/Context.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php
+          php -l wp-content/mu-plugins/esc-zz-agent-conversations.php
+          php -l wp-content/mu-plugins/esc-zz-agent-llm-manager.php
+          php -l wp-content/mu-plugins/tests/esc-agent-conversation-admin-regression.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/Agent.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/Planner.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/SkillExecutor.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/RagIndex.php
+          php -l wp-content/mu-plugins/esc-agent/src/Core/ProductSpecExtractor.php
+          php -l wp-content/mu-plugins/esc-agent/src/Skills/CheckDomainSkill.php
+          php -l wp-content/mu-plugins/esc-agent/src/Skills/ProductSkill.php
+          php -l wp-content/mu-plugins/esc-agent/src/Skills/ProductDetailSkill.php
+          php -l wp-content/mu-plugins/esc-agent/src/Skills/PromotionSkill.php
+          php -l wp-content/mu-plugins/esc-agent/src/Skills/KnowledgeSearchSkill.php
+          php -l wp-content/mu-plugins/esc-zz-agent-rag.php
+          php -l wp-content/mu-plugins/esc-zzz-agent-rag-tablepress.php
+          php -l wp-content/mu-plugins/tests/esc-domain-agent-regression.php
+          php -l wp-content/mu-plugins/tests/esc-rag-regression.php
+          php -l wp-content/mu-plugins/tests/esc-agent-contextual-suggestions-regression.php
+          php -l wp-content/mu-plugins/tests/esc-product-spec-extractor-regression.php
+          php -l wp-content/mu-plugins/tests/esc-product-detail-lookup-regression.php
+          php -l wp-content/mu-plugins/tests/esc-promotion-skill-regression.php
+          php wp-content/mu-plugins/tests/esc-agent-conversation-admin-regression.php
+          php wp-content/mu-plugins/tests/esc-domain-agent-regression.php
+          php wp-content/mu-plugins/tests/esc-rag-regression.php
+          php wp-content/mu-plugins/tests/esc-agent-contextual-suggestions-regression.php
+          php wp-content/mu-plugins/tests/esc-product-spec-extractor-regression.php
+          php wp-content/mu-plugins/tests/esc-product-detail-lookup-regression.php
+          php wp-content/mu-plugins/tests/esc-promotion-skill-regression.php
+          php wp-content/mu-plugins/tests/esc-rag-tablepress-addon-regression.php
+      - name: Publish RAG code by authenticated FTPS with checksum and rollback
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib, hashlib, os, re, ssl
+          from pathlib import Path
+
+          server = os.environ['FTP_SERVER'].strip()
+          if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', server):
+              raise ValueError('Untrusted FTPS host')
+          ssl_ctx = ssl.create_default_context()
+          ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          if os.environ.get('ESC_FTPS_CA_PEM'):
+              ssl_ctx.load_verify_locations(cadata=os.environ['ESC_FTPS_CA_PEM'])
+          ftp = ftplib.FTP_TLS(context=ssl_ctx, timeout=25)
+          base = '/domains/admin.esc.vn/public_html/wp-content/mu-plugins'
+          names = [
+              'esc-agent.php',
+              'esc-agent/src/Core/Context.php',
+              'esc-agent/src/Core/ConversationAudit.php',
+              'esc-zz-agent-conversations.php',
+              'esc-zz-agent-llm-manager.php',
+              'esc-agent/src/Core/RagIndex.php',
+              'esc-agent/src/Core/ProductSpecExtractor.php',
+              'esc-agent/src/Core/SkillExecutor.php',
+              'esc-agent/src/Skills/CheckDomainSkill.php',
+              'esc-agent/src/Skills/ProductSkill.php',
+              'esc-agent/src/Skills/ProductDetailSkill.php',
+              'esc-agent/src/Skills/PromotionSkill.php',
+              'esc-agent/src/Skills/KnowledgeSearchSkill.php',
+              'esc-agent/src/Core/Agent.php',
+              'esc-agent/src/Core/Planner.php',
+              'esc-zz-agent-rag.php',
+              'esc-zzz-agent-rag-tablepress.php',
+          ]
+          run_id = os.environ['RUN_ID']
+          staged, published = [], []
+          def chdir(entry):
+              parent = entry.rpartition('/')[0]
+              ftp.cwd(base + ('/' + parent if parent else ''))
+          def checksum(name):
+              sha = hashlib.sha256()
+              ftp.retrbinary('RETR ' + name, sha.update, blocksize=262144)
+              return sha.hexdigest()
+          def existing_checksum(name):
+              try:
+                  return checksum(name)
+              except ftplib.error_perm as exc:
+                  if str(exc).startswith('550'):
+                      return None
+                  raise
+          try:
+              ftp.connect(server, 21, timeout=25)
+              ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.set_pasv(True)
+              ftp.voidcmd('TYPE I')
+              for relative in names:
+                  local = Path('source/wp-content/mu-plugins') / relative
+                  if not local.is_file():
+                      raise RuntimeError('Missing expected source file')
+                  chdir(relative)
+                  final = relative.rsplit('/', 1)[-1]
+                  sha = hashlib.sha256(local.read_bytes()).hexdigest()
+                  current = existing_checksum(final)
+                  if current == sha:
+                      print('RAG_SOURCE_FTPS=PASS already current ' + relative + ' sha_prefix=' + sha[:12])
+                      continue
+                  stage = '.esc-rag-' + run_id + '-' + sha[:12] + '.pending'
+                  with local.open('rb') as stream:
+                      ftp.storbinary('STOR ' + stage, stream, blocksize=262144)
+                  if checksum(stage) != sha:
+                      raise RuntimeError('FTPS staging checksum mismatch')
+                  staged.append({'relative':relative,'final':final,'stage':stage,'previous':current,'target':sha})
+              for entry in staged:
+                  chdir(entry['relative'])
+                  backup = '.esc-rag-' + run_id + '-' + entry['final'] + '.previous' if entry['previous'] else None
+                  if backup:
+                      ftp.rename(entry['final'], backup)
+                  item = {**entry,'backup':backup}
+                  published.append(item)
+                  ftp.rename(entry['stage'], entry['final'])
+                  if checksum(entry['final']) != entry['target']:
+                      raise RuntimeError('Production RAG source checksum mismatch')
+                  print('RAG_SOURCE_FTPS=PASS published ' + entry['relative'] + ' sha_prefix=' + entry['target'][:12])
+              for entry in published:
+                  if entry['backup']:
+                      chdir(entry['relative'])
+                      ftp.delete(entry['backup'])
+              print('ESC_RAG_FTPS=PASS published=' + str(len(published)) + ' verified_all=17')
+          except Exception:
+              for entry in reversed(published):
+                  try:
+                      chdir(entry['relative'])
+                      if existing_checksum(entry['final']) is not None:
+                          ftp.delete(entry['final'])
+                      if entry['backup']:
+                          ftp.rename(entry['backup'], entry['final'])
+                  except ftplib.all_errors:
+                      print('::error::Rollback incomplete for ' + entry['relative'])
+              raise
+          finally:
+              for entry in staged:
+                  try:
+                      chdir(entry['relative'])
+                      ftp.delete(entry['stage'])
+                  except ftplib.all_errors:
+                      pass
+              try:
+                  ftp.quit()
+              except ftplib.all_errors:
+                  ftp.close()
+          PY
+      - name: Smoke check production WordPress
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://admin.esc.vn/wp-admin/)
+          case "$status" in
+            200|301|302|303) echo "RAG_WORDPRESS_HTTP_PASS=$status" ;;
+            *) echo "::error::WordPress Admin unexpectedly HTTP $status"; exit 1 ;;
+          esac
+      - name: Verify actual WordPress RAG index readiness (read-only)
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib, io, json, os, ssl
+          ctx = ssl.create_default_context()
+          ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          if os.environ.get('ESC_FTPS_CA_PEM'):
+              ctx.load_verify_locations(cadata=os.environ['ESC_FTPS_CA_PEM'])
+          ftp = ftplib.FTP_TLS(context=ctx, timeout=25)
+          try:
+              ftp.connect(os.environ['FTP_SERVER'], 21, timeout=25)
+              ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.set_pasv(True)
+              try:
+                  ftp.cwd('/domains/admin.esc.vn/.esc-rag-index')
+              except ftplib.error_perm:
+                  print('ESC_RAG_INDEX_STATUS=PENDING private_directory_unavailable')
+              else:
+                  data = io.BytesIO()
+                  try:
+                      ftp.retrbinary('RETR ready.json', data.write, blocksize=16384)
+                  except ftplib.error_perm:
+                      print('ESC_RAG_INDEX_STATUS=PENDING not_built_yet')
+                  else:
+                      if data.tell() > 16384:
+                          raise RuntimeError('Unexpected RAG index status size')
+                      state = json.loads(data.getvalue())
+                      count = int(state.get('documents', 0))
+                      by_locale = state.get('locales', {})
+                      if count > 0 and int(by_locale.get('vi', 0)) > 0:
+                          print('ESC_RAG_INDEX_STATUS=PASS documents=' + str(count) + ' vi_chunks=' + str(by_locale['vi']))
+                      else:
+                          print('ESC_RAG_INDEX_STATUS=PENDING no_published_vietnamese_content_yet')
+          finally:
+              try: ftp.quit()
+              except ftplib.all_errors: ftp.close()
+          PY

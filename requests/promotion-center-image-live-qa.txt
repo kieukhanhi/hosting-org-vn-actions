@@ -1,0 +1,4 @@
+page=/khuyen-mai
+promotion_id=christmas-2026
+source_sha=9064af9f84c53616a7b3c42f6208ae3faaa484c5
+attempt=1

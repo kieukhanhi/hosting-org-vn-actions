@@ -1,0 +1,3 @@
+Enable existing ESC WordPress Mini Build gates: post=1 product=1 auto=1
+Requested by owner 2026-12-18; full fallback and signed release remain enforced.
+Retry authenticated admin flow after login URL correction; 2026-12-18.

@@ -1,0 +1,5 @@
+page_id=606
+table=khuyenmai_00
+source_sha=d91ea45974eaa652a0d2ff03799c8918f7d1726f
+scope=live_qa_builder_restore
+attempt=5

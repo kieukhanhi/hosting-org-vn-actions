@@ -1,0 +1,29 @@
+name: ESC Agent domain registration browser QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/esc-domain-agent-browser-qa.mjs
+      - .github/workflows/esc-domain-agent-browser-qa.yml
+      - requests/esc-domain-agent-browser-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install browser-matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Verify domain check, suggestions and Member cart handoff on production
+        run: node scripts/esc-domain-agent-browser-qa.mjs

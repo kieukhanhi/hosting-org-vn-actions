@@ -1,0 +1,73 @@
+name: ESC CV Gateway HMAC encrypted handoff
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-cv-gateway-transfer-public.pem
+
+permissions:
+  contents: read
+
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate target public key
+        run: |
+          set -euo pipefail
+          openssl pkey -pubin -in requests/esc-cv-gateway-transfer-public.pem -noout
+      - name: Install lftp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+      - name: Read live HMAC and emit encrypted handoff only
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+        run: |
+          set -euo pipefail
+          for n in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do test -n "${!n}"; done
+          protocol="${FTP_PROTOCOL:-ftp}"
+          case "$protocol" in ftp|ftps|sftp) ;; *) exit 2;; esac
+          endpoint="$protocol://$FTP_SERVER"
+          umask 077
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$endpoint" <<'LFTP'
+          set cmd:fail-exit yes
+          set net:timeout 30
+          set net:max-retries 2
+          get /domains/admin.esc.vn/public_html/wp-config.php -o /tmp/esc-live-wp-config.php
+          bye
+          LFTP
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text=Path('/tmp/esc-live-wp-config.php').read_text(encoding='utf-8',errors='replace')
+          patterns=[
+            r"""define\s*\(\s*['"]ESC_CV_FTPS_GATEWAY_HMAC_HEX['"]\s*,\s*['"]([A-Fa-f0-9]{64,256})['"]\s*\)""",
+            r"""ESC_CV_FTPS_GATEWAY_HMAC_HEX\s*=\s*['"]([A-Fa-f0-9]{64,256})['"]"""
+          ]
+          value=None
+          for p in patterns:
+            m=re.search(p,text)
+            if m:
+              value=m.group(1);break
+          if value is None or len(value)%2:
+            raise SystemExit('LIVE_HMAC_NOT_FOUND')
+          Path('/tmp/esc-live-hmac.hex').write_text(value.lower()+'\n',encoding='ascii')
+          print('LIVE_HMAC_SOURCE=FOUND')
+          print('LIVE_HMAC_LENGTH_VALID=YES')
+          PY
+          openssl pkeyutl -encrypt -pubin             -inkey requests/esc-cv-gateway-transfer-public.pem             -pkeyopt rsa_padding_mode:oaep             -pkeyopt rsa_oaep_md:sha256             -in /tmp/esc-live-hmac.hex             -out /tmp/esc-live-hmac.enc
+          echo ESC_CV_GATEWAY_HMAC_CIPHERTEXT_BEGIN
+          base64 -w0 /tmp/esc-live-hmac.enc
+          echo
+          echo ESC_CV_GATEWAY_HMAC_CIPHERTEXT_END
+          rm -f /tmp/esc-live-wp-config.php /tmp/esc-live-hmac.hex /tmp/esc-live-hmac.enc

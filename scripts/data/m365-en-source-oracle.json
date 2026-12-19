@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "provenance": "https://esc.vn/microsoft-365 and public WordPress products 1005-1008, captured before translation on 2026-12-02",
+  "products": [
+    {
+      "id": 1005,
+      "slug": "microsoft-365-business-basic",
+      "title": "Microsoft 365 Business Basic",
+      "features": [
+        "Chỉ các phiên bản Word, Excel, PowerPoint và Outlook trên web và dành cho thiết bị di động",
+        "Trò chuyện, gọi điện, họp với tối đa 300 người dự",
+        "1 TB dung lượng lưu trữ trên đám mây cho mỗi người dùng",
+        "Email cấp doanh nghiệp",
+        "Quản lý cuộc hẹn với khách hàng",
+        "Bảo mật tiêu chuẩn",
+        "Hỗ trợ qua điện thoại và trên web bất cứ lúc nào"
+      ],
+      "price": "1069000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "id": 1006,
+      "slug": "microsoft-365-business-standard",
+      "title": "Microsoft 365 Business Standard",
+      "features": [
+        "Các phiên bản trên máy tính của Word, Excel, PowerPoint và Outlook",
+        "Trò chuyện, gọi điện, họp với tối đa 300 người dự",
+        "1 TB dung lượng lưu trữ trên đám mây cho mỗi người dùng",
+        "Email cấp doanh nghiệp",
+        "Quản lý cuộc hẹn với khách hàng",
+        "Bảo mật tiêu chuẩn",
+        "Hỗ trợ qua điện thoại và trên web bất cứ lúc nào",
+        "Dễ dàng chủ trì hội thảo trực tuyến",
+        "Công cụ đăng ký và báo cáo về người dự",
+        "Công cụ tạo tài liệu được cá nhân hóa và bố cục chuyên nghiệp"
+      ],
+      "price": "3299000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "id": 1007,
+      "slug": "microsoft-365-business-premium",
+      "title": "Microsoft 365 Business Premium",
+      "features": [
+        "Các phiên bản trên máy tính của Word, Excel, PowerPoint và Outlook",
+        "Trò chuyện, gọi điện, họp với tối đa 300 người dự",
+        "1 TB dung lượng lưu trữ trên đám mây cho mỗi người dùng",
+        "Email cấp doanh nghiệp",
+        "Quản lý cuộc hẹn với khách hàng",
+        "Bảo mật cao",
+        "Hỗ trợ qua điện thoại và trên web bất cứ lúc nào",
+        "Dễ dàng chủ trì hội thảo trực tuyến",
+        "Công cụ đăng ký và báo cáo về người dự",
+        "Công cụ tạo tài liệu được cá nhân hóa và bố cục chuyên nghiệp",
+        "Truy nhập và kiểm soát dữ liệu",
+        "Bảo vệ trước mối đe dọa trên mạng"
+      ],
+      "price": "7170000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "id": 1008,
+      "slug": "ung-dung-microsoft-365-danh-cho-doanh-nghiep",
+      "title": "Ứng dụng Microsoft 365 dành cho doanh nghiệp",
+      "features": [
+        "Các phiên bản trên máy tính của Word, Excel, PowerPoint và Outlook",
+        "1 TB dung lượng lưu trữ trên đám mây cho mỗi người dùng",
+        "Bảo mật tiêu chuẩn",
+        "Hỗ trợ qua điện thoại và trên web bất cứ lúc nào"
+      ],
+      "price": "2400000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    }
+  ],
+  "page_images": [
+    {
+      "src": "/images/pages/logo-esc-2026-300w.webp",
+      "srcset": "",
+      "width": "100",
+      "height": "53"
+    },
+    {
+      "src": "/home-first/menu/hosting.webp",
+      "srcset": "",
+      "width": "469",
+      "height": "352"
+    },
+    {
+      "src": "/home-first/menu/mail.webp",
+      "srcset": "",
+      "width": "400",
+      "height": "300"
+    },
+    {
+      "src": "/home-first/menu/server.webp",
+      "srcset": "",
+      "width": "480",
+      "height": "310"
+    },
+    {
+      "src": "/home-first/menu/ssl.webp",
+      "srcset": "",
+      "width": "480",
+      "height": "310"
+    },
+    {
+      "src": "/home-first/menu/partners.webp",
+      "srcset": "",
+      "width": "718",
+      "height": "395"
+    },
+    {
+      "src": "/home-first/menu/support.webp",
+      "srcset": "",
+      "width": "1536",
+      "height": "1024"
+    },
+    {
+      "src": "/home-first/menu/promotion.webp",
+      "srcset": "",
+      "width": "1280",
+      "height": "337"
+    },
+    {
+      "src": "",
+      "srcset": "/images/pages/logo-esc-2026-40w.webp 40w, /images/pages/logo-esc-2026-150w.webp 150w, /images/pages/logo-esc-2026-300w.webp 300w",
+      "width": "150",
+      "height": "80"
+    },
+    {
+      "src": "/images/pages/daThongBaoBoCongThuong-768w.webp",
+      "srcset": "",
+      "width": "105",
+      "height": "40"
+    },
+    {
+      "src": "/images/pages/positivessl_trust_seal_sm_124x32-150w.webp",
+      "srcset": "",
+      "width": "150",
+      "height": "40"
+    },
+    {
+      "src": "/tool/avatar-agent.webp",
+      "srcset": "",
+      "width": "33",
+      "height": "33"
+    },
+    {
+      "src": "/tool/avatar-agent.webp",
+      "srcset": "",
+      "width": "",
+      "height": ""
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+name: Seasonal Builder PHP QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-builder-php-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: 99325a6827cc62ccea2c877ca953de554634009c
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: PHP lint and scoped regression tests
+        shell: bash
+        run: |
+          for f in site-config text-editor text-editor-ui; do php -l "source/wp-content/plugins/esc-visual-builder/includes/$f.php"; done
+          php source/wp-content/plugins/esc-visual-builder/tests/site-config.test.php
+          cat > seasonal-php-qa.php <<'SEASONAL_PHP'
+          <?php
+          define('ABSPATH',__DIR__);
+          function apply_filters($name,$value){return $value;}
+          require 'source/wp-content/plugins/esc-visual-builder/includes/site-config.php';
+          $items=[
+          'schema_version'=>'1','enabled'=>'false','active_theme'=>'christmas','activation_mode'=>'manual',
+          'start_at'=>'','end_at'=>'','timezone'=>'Asia/Ho_Chi_Minh','display_scope'=>'homepage',
+          'effects.logo_hat'=>'true','effects.christmas_lights'=>'true','effects.pine_decoration'=>'true',
+          'effects.snowfall'=>'false','effects.promotion_gift'=>'true','performance.mobile_animation'=>'false',
+          'performance.reduced_motion'=>'true','performance.max_particles'=>'8','performance.animation_duration'=>'5'];
+          $data=[['key','value'],['Key','Value']];
+          foreach($items as $k=>$v)$data[]=[$k,$v];
+          $index=array_flip(array_keys($items));$pass=0;
+          function check($ok,$message){global $pass;if(!$ok)throw new RuntimeException($message);$pass++;}
+          function can($data,$key,$value,$field='value'){global $index;return esc_vb_seasonal_save_valid($data,$index[$key]+2,$field,$value);}
+          check(esc_vb_table_editor_mode('seasonal_theme_00')==='key_value','mode');
+          check(esc_vb_text_fields('seasonal_theme_00')===['value'],'allowlist');
+          check(can($data,'enabled','true'),'enable valid');
+          check(!can($data,'enabled','true','key'),'no key write');
+          check(!can($data,'timezone','UTC'),'readonly timezone');
+          check(!can($data,'schema_version','2'),'readonly schema');
+          check(!can($data,'performance.mobile_animation','true'),'mobile hard off');
+          check(!can($data,'performance.reduced_motion','false'),'reduced motion required');
+          check(can($data,'effects.snowfall','true'),'valid toggle');
+          check(!can($data,'effects.snowfall','on'),'invalid toggle');
+          check(!can($data,'active_theme','tet'),'unsupported theme');
+          check(can($data,'display_scope','sitewide'),'sitewide header only');
+          check(!can($data,'display_scope','everywhere'),'bad scope');
+          check(!can($data,'performance.max_particles','9'),'max count');
+          check(!can($data,'performance.animation_duration','6'),'max duration');
+          check(can($data,'performance.max_particles','0'),'zero valid');
+          check(!can($data,'start_at','2026-02-30T00:00:00+07:00'),'invalid date');
+          check(!can($data,'start_at','2026-12-15T25:00:00+07:00'),'invalid hours');
+          check(can($data,'start_at','2026-12-15T00:00:00+07:00'),'valid date');
+          check(!can($data,'activation_mode','scheduled'),'missing dates');
+          $data[$index['start_at']+2][1]='2026-12-15T00:00:00+07:00';
+          $data[$index['end_at']+2][1]='2026-12-26T00:00:00+07:00';
+          check(can($data,'activation_mode','scheduled'),'valid schedule');
+          check(!can($data,'end_at','2026-12-14T00:00:00+07:00'),'reversed schedule');
+          $data[$index['performance.max_particles']+2][1]='99';
+          check(can($data,'enabled','false'),'emergency off on invalid config');
+          check(!can($data,'enabled','true'),'invalid config cannot enable');
+          check(can($data,'performance.max_particles','8'),'repair invalid count');
+          echo "SEASONAL_PHP_VALIDATION_PASS $pass\n";
+          SEASONAL_PHP
+          php seasonal-php-qa.php
+      - name: Check rendered script syntax
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('source/wp-content/plugins/esc-visual-builder/includes/text-editor-ui.php').read_text()
+          code=s.split('<script>',1)[1].split('</script>',1)[0]
+          code=re.sub(r'<\?php.*?\?>','null',code,flags=re.S)
+          Path('seasonal-ui-check.js').write_text(code)
+          PY
+          node --check seasonal-ui-check.js

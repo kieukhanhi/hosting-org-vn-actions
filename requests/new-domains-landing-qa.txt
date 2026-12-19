@@ -1,0 +1,21 @@
+source_sha=91602ff03cddbf894039631eafb9b3ff7911d7c0
+production_run=42564019656
+url=https://esc.vn/ten-mien-moi/
+route_record=55534
+production_run=42564702473
+visual_diagnostics=1
+visual_fix_sha=fc9c2255ec3647d4eb2aa87496883077ea04f636
+production_run=42565502228
+source_sha=75792c7501b376dece95fd6f9c781a75c8d8cd43
+production_run=42591215619
+hero=live-text-cropped-art-cta
+image_decode_check=2026-11-09T16:13+07:00
+image_dimension_inventory=2026-11-09-probe
+source_sha=13b3385d54c6c50461ce6cb088c8a40c44b52033
+production_run=42592654295
+qa=native-size-hero-text-and-anchor
+2026-11-10: Verify published /ten-mien-moi-on-ad-ap/ after escvn-astro f442814.
+2026-11-10: Verify Tenmienmoi_00 component after escvn-astro cba59ac production deploy.
+2026-11-10: QA header removal, escvn-astro 266ba516, /ten-mien-moi-on-ad-ap/.
+2026-11-10: Recheck landing header structure after redundant header removal.
+2026-11-10: Validate shared ESC header and no nested header, astro 9741cb7.

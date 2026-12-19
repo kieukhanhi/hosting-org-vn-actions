@@ -1,0 +1,63 @@
+name: ESC Christmas promotion update
+on:
+  push:
+    branches: [main]
+    paths: ['requests/wordpress-christmas-promotion.txt']
+permissions:
+  contents: read
+concurrency:
+  group: esc-christmas-promotion
+  cancel-in-progress: false
+jobs:
+  inspect-or-publish:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse bounded request
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'slug=khuyen-mai' requests/wordpress-christmas-promotion.txt
+          mode="$(sed -n 's/^mode=//p' requests/wordpress-christmas-promotion.txt)"
+          case "$mode" in inspect|apply|verify|table-migrate) ;; *) exit 1;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          node --check scripts/wordpress-christmas-promotion.mjs
+      - name: Install matching Playwright
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Inspect media and WordPress, or apply approved replacement
+        if: steps.request.outputs.mode != 'verify'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MODE: ${{ steps.request.outputs.mode }}
+        run: node scripts/wordpress-christmas-promotion.mjs --mode "$MODE"
+      - name: Verify public page on desktop and mobile
+        if: steps.request.outputs.mode == 'verify'
+        run: node scripts/wordpress-christmas-promotion.mjs --mode verify
+      - name: Upload promotion table migration evidence
+        if: always() && steps.request.outputs.mode == 'table-migrate'
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-center-step3-${{ github.run_id }}
+          path: promotion-center-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Keep desktop and mobile visual QA evidence
+        if: always() && steps.request.outputs.mode == 'verify'
+        uses: actions/upload-artifact@v4
+        with:
+          name: christmas-promotion-visual-${{ github.run_id }}
+          path: |
+            christmas-summary-*.png
+            christmas-details-*.png
+            christmas-public-fail-*.png
+          if-no-files-found: ignore
+          retention-days: 7

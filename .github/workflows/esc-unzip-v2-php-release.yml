@@ -1,0 +1,66 @@
+name: ESC WordPress Signed Unzip v2 Release (FTP TLS Verified)
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-unzip-v2-php-release.yml
+      - scripts/esc-unzip-v2-php-release.py
+      - requests/esc-unzip-v2-php-release.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-wordpress-signed-unzip-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend
+          persist-credentials: false
+      - name: Verify legacy Mini and the v6 receiver without enabling v6
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l backend/unzip-v2.php
+          php -l backend/esc-delta.php
+          php -l backend/esc-mini-activate.php
+          php -l backend/esc-mini-html-guard.php
+          php -l backend/esc-mini-page-data-guard.php
+          php backend/tests/esc-delta-regression.php
+          php backend/tests/esc-mini-activate.test.php
+          # Includes unchanged HTML + changed Page JSON, invalid JSON, and rollback.
+          php -r "define('ABSPATH', '/'); require 'backend/esc-mini-activate.php'; if (!function_exists('esc_mini_json_only_companion')) exit(1);"
+          php -r "define('ABSPATH', '/'); require 'backend/esc-mini-activate.php'; if (!function_exists('esc_mini_html_signed_ids') || !function_exists('esc_mini_all_post_ids_covered')) exit(1);"
+          php backend/tests/esc-mini-html-guard.test.php
+          for part in esc-mini-v6-generation esc-mini-v6-claim esc-mini-v6-scope esc-mini-scoped-v6-guard; do
+            php -l "backend/$part.php"
+          done
+          php backend/tests/esc-mini-scoped-v6-guard.test.php
+          php backend/tests/esc-mini-scoped-v6-activator.test.php
+          php backend/tests/esc-mini-v6-claim.test.php
+          php backend/tests/esc-mini-v6-scope.test.php
+          python3 backend/tests/esc-mini-v6-generation.test.py
+          python3 backend/tests/esc-mini-v6-signed-loopback.test.py
+          test "$(cat backend/unzip-v2.ready)" = 'ESC_ASTRO_UNZIP_PROTOCOL=2'
+          python3 -m py_compile scripts/esc-ftps-upload.py scripts/esc-signed-unzip.py scripts/esc-unzip-v2-php-release.py scripts/esc-delta-package.py
+          python3 -m unittest discover -s tests -p test_esc_delta_package.py
+      - name: Publish approved signed protocol with FTPS checksum, rollback, and HMAC readback
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/esc-unzip-v2-php-release.py

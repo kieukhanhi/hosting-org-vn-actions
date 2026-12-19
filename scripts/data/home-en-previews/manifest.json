@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "page_id": 257,
+  "page_url": "https://esc.vn/home",
+  "format": "webp",
+  "quality": 80,
+  "items": [
+    {
+      "table_id": "home_00_en",
+      "file": "home_00_en-page-257.webp",
+      "sha256": "7ccc54ff65069ef7986c325cc9223d4bbdfd07649045fa398f7050851744145b",
+      "width": 1348,
+      "height": 543
+    },
+    {
+      "table_id": "home_01_en",
+      "file": "home_01_en-page-257.webp",
+      "sha256": "e5af7e8ec1746a926563afcffd3c1810714c658767cb805eb66b371debff9b37",
+      "width": 1348,
+      "height": 1143
+    },
+    {
+      "table_id": "home_02_en",
+      "file": "home_02_en-page-257.webp",
+      "sha256": "cdf846424df0ec2c11e8fc80b3d1edfe92d84e9ebb18c115c1163b9597c125ba",
+      "width": 1348,
+      "height": 2874
+    },
+    {
+      "table_id": "home_03_en",
+      "file": "home_03_en-page-257.webp",
+      "sha256": "dc493152deabac2c26d6714cf67c222355c36b98f16b85605e88cc4f3dd3301f",
+      "width": 1348,
+      "height": 713
+    },
+    {
+      "table_id": "home_04_en",
+      "file": "home_04_en-page-257.webp",
+      "sha256": "d3feaaade74dbfe1a0b63353b7a92d85e71495f3f24fbda9d932581d317ea2d7",
+      "width": 1348,
+      "height": 605
+    },
+    {
+      "table_id": "home_05_en",
+      "file": "home_05_en-page-257.webp",
+      "sha256": "9e48064b789c980184e60be99efce9943204a58d30da4e34f15a5a5d7c6b6477",
+      "width": 1348,
+      "height": 287
+    },
+    {
+      "table_id": "home_06_en",
+      "file": "home_06_en-page-257.webp",
+      "sha256": "ee82264fc51f8b59ed9aec74a958f0d6eee6746e7af4dc6454b6dc737405fe03",
+      "width": 1348,
+      "height": 687
+    },
+    {
+      "table_id": "tool_listdomain_00_en",
+      "file": "tool_listdomain_00_en-page-257.webp",
+      "sha256": "1ae7670b260ccf514dc9a6620344614253b15cce979eed18430feb969b162caa",
+      "width": 1308,
+      "height": 137
+    }
+  ]
+}

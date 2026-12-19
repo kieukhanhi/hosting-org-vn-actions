@@ -1,0 +1,126 @@
+name: ESC Agent Member embed source QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/esc-agent-member-embed-source-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout ESC Astro source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Verify reusable Agent embed contract
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check public/agent/embed.js
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const embed=fs.readFileSync('public/agent/embed.js','utf8');
+          const windowBehavior=fs.readFileSync('public/agent/window-behavior.js','utf8');
+          const widget=fs.readFileSync('src/astro/components/Tool/ContactWidget.astro','utf8');
+          const cors=fs.readFileSync('src/lib/http/embedCors.ts','utf8');
+          const chat=fs.readFileSync('src/pages/api/agent/chat.ts','utf8');
+          const check=fs.readFileSync('src/pages/api/checkdomain.ts','utf8');
+          const cart=fs.readFileSync('src/pages/api/member-cart/add.ts','utf8');
+
+          const required=[
+            ['/api/agent/chat',embed],
+            ['/api/agent/history',embed],
+            ['/api/agent/history-finalize',embed],
+            ['/api/agent/domain-tlds',embed],
+            ['/api/checkdomain',embed],
+            ['/api/member-cart/add',embed],
+            ['member_domain_add',embed],
+            ['member_service_add',embed],
+            ['esc_member_cart',embed],
+            ['attachShadow',embed],
+            ['/agent/window-behavior.js',embed],
+            ['Nắm vào đây để kéo di chuyển',embed],
+            ['esc-phone',embed],
+            ['esc-zalo',embed],
+            ['script.dataset.state',embed],
+            ['initialState',embed],
+            ['script.dataset.menuLayout',embed],
+            ['menuLayout',embed],
+            ['menu-horizontal',embed],
+            ['menu-open',embed],
+            ['esc-toggle',embed],
+            ['setState',embed],
+            ['inlineMd',embed],
+            ['isTableDivider',embed],
+            ['esc-table-wrap',embed],
+            ['safeHref',embed],
+            ['esc_agent_followups_v1:',embed],
+            ['data-history-followups',embed],
+            ['saveFollowups',embed],
+            ['historyFollowups',embed],
+            ['domain_input',embed],
+            ['domainCheckPrefix',embed],
+            ['inputIntent',embed],
+            ['script.dataset.side',embed],
+            ['script.dataset.position',embed],
+            ['side-${side}',embed],
+            ['.esc-contact.side-left',embed],
+            ['.esc-panel.side-left',embed],
+            ['host.style.setProperty("pointer-events","none","important")',embed],
+            [':host{all:initial;pointer-events:none!important}',embed],
+            ['.esc-contact.menu-open .esc-menu>*{pointer-events:auto}',embed],
+            ['.esc-panel.open{display:flex;pointer-events:auto}',embed],
+            ['visibility:hidden;pointer-events:none',embed],
+            ['esc_agent_followups_v1:',widget],
+            ['data-history-followups',widget],
+            ['saveLastSuggestions',widget],
+            ['renderHistoryFollowups',widget],
+            ['domain_input',widget],
+            ['domainInputPlaceholder',widget],
+            ['domainCheckPrefix',widget],
+            ['inputIntent',widget],
+            ['ESC_AGENT_WINDOW_BEHAVIOR',windowBehavior],
+            ['version: 4',windowBehavior],
+            ['pointerdown',windowBehavior],
+            ['setPointerCapture',windowBehavior],
+            ['requestAnimationFrame',windowBehavior],
+            ['translate3d',windowBehavior],
+            ['willChange',windowBehavior],
+            ['panel.style.transition = "none"',windowBehavior],
+            ['previousInlineTransition',windowBehavior],
+            ['/agent/window-behavior.js',widget],
+            ['ESC_AGENT_WINDOW_BEHAVIOR',widget],
+            ['https://member.esc.vn',cors],
+            ['https://id.esc.vn',cors],
+            ['https://esc.vn',cors],
+            ['embedCorsOptions',chat],
+            ['withEmbedCors',check],
+            ['withEmbedCors',cart],
+          ];
+          for(const [needle,haystack] of required){
+            if(!haystack.includes(needle)) throw new Error('Missing embed contract: '+needle);
+          }
+          if(cors.includes('access-control-allow-origin", "*"') || cors.includes("access-control-allow-origin', '*'")){
+            throw new Error('Wildcard CORS is forbidden');
+          }
+          if(/WOO_SECRET|Authorization:\s*Bearer/i.test(embed)){
+            throw new Error('Server secret leaked into public embed');
+          }
+          const pointerMoveBlock=windowBehavior.match(/function onPointerMove\(event\) \{([\s\S]*?)\n    \}/)?.[1] || '';
+          if(/offsetWidth|offsetHeight|getBoundingClientRect/.test(pointerMoveBlock)){
+            throw new Error('Drag pointermove must not force layout reads');
+          }
+          console.log('ESC_AGENT_MEMBER_EMBED_SOURCE_QA=PASS');
+          NODE

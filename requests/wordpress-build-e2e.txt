@@ -1,0 +1,4 @@
+ESC_WORDPRESS_BUILD_E2E
+reason=Publish responsive Seasonal Theme header image
+astro_sha=e4fb788d43ff2dfd61f934bd85d275c2b0f5157a
+force=1

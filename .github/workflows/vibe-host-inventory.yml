@@ -1,0 +1,86 @@
+name: Vibe Host WooCommerce inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vibe-host-inventory.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: mcr.microsoft.com/playwright:v1.64.0-noble
+    steps:
+      - name: Install browser client
+        run: npm install --prefix /tmp/vibe-audit --no-save --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Read product IDs and check for duplicates
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cd /tmp/vibe-audit
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          const origin = 'https://admin.esc.vn';
+          const targets = ['133200', '133300', '133400'];
+          const browser = await chromium.launch();
+          const page = await browser.newPage();
+          try {
+            await page.goto(origin + '/wp-admin/', {waitUntil: 'domcontentloaded'});
+            assert.equal(new URL(page.url()).origin, origin);
+            if (await page.locator('#user_login').isVisible()) {
+              const challenge = page.locator('input[name*="captcha" i], input[id*="captcha" i], iframe[src*="captcha" i], #loginform input[type=number]');
+              assert(!(await challenge.count()), 'Interactive login verification required');
+              assert(process.env.WP_ADMIN_USERNAME && process.env.WP_ADMIN_PASSWORD, 'WordPress sign-in unavailable');
+              const action = await page.locator('#loginform').getAttribute('action');
+              assert.equal(new URL(action || page.url(), page.url()).origin, origin);
+              await page.locator('#user_login').fill(process.env.WP_ADMIN_USERNAME);
+              await page.locator('#user_pass').fill(process.env.WP_ADMIN_PASSWORD);
+              await Promise.all([page.waitForNavigation({waitUntil: 'domcontentloaded'}), page.locator('#wp-submit').click()]);
+            }
+            assert.equal(new URL(page.url()).origin, origin);
+            assert(new URL(page.url()).pathname.startsWith('/wp-admin/'), 'WordPress sign-in incomplete');
+            const nonce = await page.evaluate(async () => (await (await fetch('/wp-admin/admin-ajax.php?action=rest-nonce', {redirect:'error'})).text()).trim());
+            assert(/^[a-f0-9]{10}$/i.test(nonce), 'Authenticated WP REST unavailable');
+            const seen = new Set();
+            const counts = {};
+            const matches = [];
+            let populatedMemberIds = 0;
+            for (const status of ['any', 'trash']) {
+              let pages = 1;
+              let total = 0;
+              for (let n = 1; n <= pages; n++) {
+                const query = new URLSearchParams({context:'edit',status,per_page:'50',page:String(n),orderby:'id',order:'asc',_fields:'id,status,slug,title,acf.member_product_id,acf.tld'});
+                const response = await page.request.get(origin + '/wp-json/wp/v2/product?' + query, {headers:{'X-WP-Nonce':nonce},maxRedirects:0});
+                assert.equal(response.status(), 200, 'Inventory ' + status + ' page ' + n + ' failed');
+                const headers = response.headers();
+                assert(Object.hasOwn(headers,'x-wp-totalpages') && Object.hasOwn(headers,'x-wp-total'), 'Missing pagination metadata');
+                pages = Number(headers['x-wp-totalpages']);
+                assert(Number.isInteger(pages) && pages >= 0 && pages <= 200);
+                const items = await response.json();
+                assert(Array.isArray(items));
+                for (const item of items) {
+                  assert(item.id && !seen.has(item.id),'Duplicate product ID in inventory');
+                  seen.add(item.id);
+                  total++;
+                  counts[item.status] = (counts[item.status] || 0) + 1;
+                  const member = String(item.acf?.member_product_id || '').trim();
+                  if (member) populatedMemberIds++;
+                  const name = [item.title?.rendered,item.slug,item.acf?.tld].join(' ');
+                  if (targets.includes(member) || /vibe[\s_-]*host/i.test(name)) {
+                    matches.push({id:item.id,member:targets.includes(member)?member:null,status:item.status,plan: /starter/i.test(name)?'Starter':/standard/i.test(name)?'Standard':/pro\b/i.test(name)?'Pro':'other'});
+                  }
+                }
+                if(n >= pages) assert.equal(total, Number(headers['x-wp-total']), 'Incomplete inventory');
+              }
+            }
+            assert((counts.publish || 0)>0,'Empty published inventory');
+            assert(populatedMemberIds > 0, 'Member Product ID field unavailable');
+            console.log('VIBE_INVENTORY ' + JSON.stringify({counts,matches}));
+          } finally {
+            await browser.close();
+          }
+          NODE

@@ -1,0 +1,5 @@
+scope=single-post-content
+slug=quy-trinh-dang-ky-ten-mien-vn-tu-a-z-huong-dan-chi-tiet-va-nhung-luu-y-phap-ly-quan-trong
+revision=3
+backup=skip
+change=replace-process-figure-with-webp

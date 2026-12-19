@@ -1,0 +1,102 @@
+name: Reuse the Vietnamese image banner on English Home
+
+on:
+  push:
+    branches: [main]
+    paths: [requests/home-en-banner-sync.json]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare a guarded plan or apply only the banner replacement
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      manifest_sha256:
+        description: SHA-256 of scripts/data/home-en-banner-sync-manifest.json
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-wordpress-home-en-sync
+  cancel-in-progress: false
+
+jobs:
+  banner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the narrow request and manifest without network
+        id: config
+        env:
+          REQUESTED_MODE: ${{ inputs.mode || 'plan' }}
+          REQUESTED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          python3 -m py_compile scripts/wordpress-home-en-banner-sync.py
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            python3 scripts/wordpress-home-en-banner-sync.py --workflow-config --manifest scripts/data/home-en-banner-sync-manifest.json --request-file requests/home-en-banner-sync.json
+          else
+            python3 scripts/wordpress-home-en-banner-sync.py --workflow-config --manifest scripts/data/home-en-banner-sync-manifest.json --mode "$REQUESTED_MODE" --manifest-sha256 "$REQUESTED_MANIFEST_SHA256"
+          fi
+      - name: Prepare page257 banner plan with an ephemeral private backup
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-banner-sync.py --mode plan --manifest scripts/data/home-en-banner-sync-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-home-en-banner/prepared.json" --output-dir artifacts/home-en-banner
+      - name: Validate the public artifact whitelist before any write
+        env:
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-banner-sync.py --validate-public-output --manifest scripts/data/home-en-banner-sync-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --output-dir artifacts/home-en-banner
+      - name: Preserve only public rendered content before applying
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-banner-public-before-${{ github.run_id }}
+          path: artifacts/home-en-banner/public-backup.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Replace only the approved English banner section
+        if: steps.config.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-banner-sync.py --mode apply --manifest scripts/data/home-en-banner-sync-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-home-en-banner/prepared.json" --output-dir artifacts/home-en-banner
+      - name: Revalidate only public output and fixed status fields
+        if: always() && steps.config.outcome == 'success'
+        id: public_check
+        env:
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-banner-sync.py --validate-public-output --manifest scripts/data/home-en-banner-sync-manifest.json --manifest-sha256 "$MANIFEST_SHA256" --output-dir artifacts/home-en-banner
+      - name: Preserve the allowlisted status
+        if: always() && steps.public_check.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-banner-public-status-${{ github.run_id }}
+          path: artifacts/home-en-banner/public-status.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Discard the ephemeral private snapshot
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          directory = Path(os.environ["RUNNER_TEMP"]) / "esc-home-en-banner"
+          for name in ("prepared.json", "prepared.json.tmp"):
+              (directory / name).unlink(missing_ok=True)
+          if directory.exists():
+              directory.rmdir()
+          PY

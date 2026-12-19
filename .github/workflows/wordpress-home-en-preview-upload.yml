@@ -1,0 +1,99 @@
+name: Upload reviewed English homepage previews
+
+on:
+  push:
+    branches: [main]
+    paths: [requests/home-en-preview-upload.json]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Validate the captures and prepare a plan, or upload and map them
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      manifest_sha256:
+        description: SHA-256 of scripts/data/home-en-previews/manifest.json
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-wordpress-home-en-preview-upload
+  cancel-in-progress: false
+
+jobs:
+  previews:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the request and eight public WebP captures without network
+        id: config
+        env:
+          REQUESTED_MODE: ${{ inputs.mode || 'plan' }}
+          REQUESTED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          python3 -m py_compile scripts/wordpress-home-en-preview-upload.py
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            python3 scripts/wordpress-home-en-preview-upload.py --workflow-config --manifest scripts/data/home-en-previews/manifest.json --request-file requests/home-en-preview-upload.json
+          else
+            python3 scripts/wordpress-home-en-preview-upload.py --workflow-config --manifest scripts/data/home-en-previews/manifest.json --mode "$REQUESTED_MODE" --manifest-sha256 "$REQUESTED_MANIFEST_SHA256"
+          fi
+      - name: Prepare an ephemeral API plan using the existing Media folder
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-preview-upload.py --mode plan --manifest scripts/data/home-en-previews/manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-home-en-preview/prepared.json" --output-dir artifacts/home-en-previews
+      - name: Upload new attachments and verify public preview mappings
+        if: steps.config.outputs.mode == 'apply'
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-preview-upload.py --mode apply --manifest scripts/data/home-en-previews/manifest.json --manifest-sha256 "$MANIFEST_SHA256" --prepared "$RUNNER_TEMP/esc-home-en-preview/prepared.json" --output-dir artifacts/home-en-previews
+      - name: Validate the public artifact whitelist without credentials
+        if: always() && steps.config.outcome == 'success'
+        id: public_check
+        env:
+          MANIFEST_SHA256: ${{ steps.config.outputs.manifest_sha256 }}
+        run: |
+          python3 scripts/wordpress-home-en-preview-upload.py --validate-public-output --manifest scripts/data/home-en-previews/manifest.json --manifest-sha256 "$MANIFEST_SHA256" --output-dir artifacts/home-en-previews
+      - name: Preserve only the eight public captures and allowlisted status
+        if: always() && steps.public_check.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-en-public-previews-${{ github.run_id }}
+          path: |
+            scripts/data/home-en-previews/home_00_en-page-257.webp
+            scripts/data/home-en-previews/home_01_en-page-257.webp
+            scripts/data/home-en-previews/home_02_en-page-257.webp
+            scripts/data/home-en-previews/home_03_en-page-257.webp
+            scripts/data/home-en-previews/home_04_en-page-257.webp
+            scripts/data/home-en-previews/home_05_en-page-257.webp
+            scripts/data/home-en-previews/home_06_en-page-257.webp
+            scripts/data/home-en-previews/tool_listdomain_00_en-page-257.webp
+            artifacts/home-en-previews/public-status.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Discard ephemeral preparation data
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          directory = Path(os.environ["RUNNER_TEMP"]) / "esc-home-en-preview"
+          for name in ("prepared.json", "prepared.json.tmp"):
+              (directory / name).unlink(missing_ok=True)
+          if directory.exists():
+              directory.rmdir()
+          PY

@@ -1,0 +1,34 @@
+name: Audit SSL phase two
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ssl-phase2-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase2-audit.mjs
+      - name: Read CMS pages products and FAQs without writes
+        run: node scripts/ssl-phase2-audit.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ssl-phase2-audit-evidence
+          path: ssl-phase2-audit-evidence/
+          retention-days: 15

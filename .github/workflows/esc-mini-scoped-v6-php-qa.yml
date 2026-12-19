@@ -1,0 +1,48 @@
+name: ESC Whole-page Mini PHP guard (QA only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/esc-mini-scoped-v6-php-qa.yml]
+permissions:
+  contents: read
+jobs:
+  php:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Checkout exact unmerged WordPress QA source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: 357b2454f800bfe3ce5b9167dd8f5e12b328f537
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - name: Test receiver acceptance, scope and default-off
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l php/esc-mini-scoped-v6-guard.php
+          php php/tests/esc-mini-scoped-v6-guard.test.php
+      - name: Rehearse whole-page activation and rollback in temp
+        shell: bash
+        run: |
+          set -euo pipefail
+          php --ri zip >/dev/null
+          php -l php/esc-mini-activate.php
+          php -l php/tests/esc-mini-scoped-v6-activator.test.php
+          php php/tests/esc-mini-scoped-v6-activator.test.php
+      - name: Exercise signed endpoint on loopback only
+        run: |
+          php -l php/unzip-v2.php
+          python3 php/tests/esc-mini-v6-signed-loopback.test.py
+      - name: Check generation binding across PHP and Python
+        run: |
+          python3 php/tests/esc-mini-v6-generation.test.py
+      - name: Verify fresh WordPress queue and journal reads
+        run: |
+          php php/tests/esc-mini-v6-claim.test.php
+      - name: Check source-pinned private route scope
+        run: |
+          php php/tests/esc-mini-v6-scope.test.php

@@ -1,0 +1,2 @@
+source_sha=220651d3c115863d4111f74ff5c25e944c2a9061
+reason=Restore ESC Image Attachment Scanner MU-plugin to admin.esc.vn

@@ -1,0 +1,61 @@
+name: ESC Mini source-contract REST live QA (read-only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/esc-mini-contract-live-qa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Assert ESC Table plugin and existing read-only REST payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, ssl, urllib.request
+          from urllib.parse import quote
+          origin = 'https://admin.esc.vn'
+          headers = {'User-Agent':'ESC-Mini-Contract-REST-QA/1',
+                     'Accept':'application/json'}
+          def get(path):
+              req=urllib.request.Request(origin+path,headers=headers)
+              with urllib.request.urlopen(req, timeout=25, context=ssl.create_default_context()) as response:
+                  if response.status!=200:
+                      raise RuntimeError('Unexpected REST HTTP status')
+                  data=response.read(4*1024*1024+1)
+                  if len(data)>4*1024*1024:
+                      raise RuntimeError('Oversized REST response')
+              return json.loads(data)
+          status=get('/wp-json/esc-table/v1/status')
+          if status.get('ok') is not True or status.get('plugin')!='ESC Table':
+              raise RuntimeError('ESC Table status regression')
+          tables=get('/wp-json/tablepress/v1/tables/prefix/all?per_page=2&page=1')
+          if not isinstance(tables,list) or not tables:
+              raise RuntimeError('ESC Table collection shape regression')
+          for row in tables:
+              if not isinstance(row,dict) or not isinstance(row.get('meta'),dict):
+                  raise RuntimeError('Invalid table contract envelope')
+              if 'api' not in row['meta'] or not isinstance(row['meta']['api'],str):
+                  raise RuntimeError('Source API missing in REST envelope')
+              contract=row['meta'].get('mini')
+              if contract is not None:
+                  if (not isinstance(contract,dict)
+                      or contract.get('render') not in ('build','client')
+                      or not isinstance(contract.get('dependencies'),list)):
+                      raise RuntimeError('Malformed source-level contract')
+          first=tables[0]
+          table_id=quote(str(first['id']),safe='')
+          detail=get('/wp-json/tablepress/v1/table/'+table_id)
+          if not isinstance(detail,dict) or str(detail.get('id'))!=str(first['id']):
+              raise RuntimeError('Single-table REST behavior regression: collection_id='+repr(first['id'])+' detail_id='+repr(detail.get('id') if isinstance(detail,dict) else type(detail).__name__))
+          if detail.get('meta',{}).get('mini')!=first['meta'].get('mini'):
+              raise RuntimeError('Collection/detail dependency contract mismatch')
+          print('ESC_MINI_CONTRACT_LIVE_REST=PASS read_only=1 samples='+str(len(tables)))
+          PY

@@ -1,0 +1,104 @@
+name: Smart Promotion Banner Step 4 QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promotion-smart-banner-step4-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-smart-promotion-banner-step4-qa
+  cancel-in-progress: true
+
+jobs:
+  gift-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Verify source PAT is configured
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: test -n "$SOURCE_REPO_PAT"
+
+      - name: Checkout ESC Astro master read-only
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Confirm tested source SHA
+        working-directory: source
+        run: |
+          echo "SHA=$(git rev-parse HEAD)"
+          test -f src/astro/components/Promotion/SmartPromotionBanner.astro
+          test -f src/lib/promotions/smartPromotionBanner.test.ts
+          test -f src/lib/promotions/smartPromotionBanner.behavior.test.ts
+          test -f src/astro/components/Promotion/HotPromotionGift.astro
+          test -f src/lib/promotions/hotPromotionGift.test.ts
+          test -f src/lib/promotions/hotPromotionGift.behavior.test.ts
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+
+      - name: Install locked dependencies (no build/deploy)
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Smart Promotion unit and integration contract tests
+        working-directory: source
+        run: pnpm exec vitest run src/lib/promotions/smartPromotionData.test.ts src/lib/promotions/smartPromotionBanner.test.ts src/lib/promotions/smartPromotionBanner.behavior.test.ts src/lib/promotions/hotPromotionGift.test.ts src/lib/promotions/hotPromotionGift.behavior.test.ts
+
+      - name: Astro source diagnostics, scoped to changed files
+        working-directory: source
+        shell: bash
+        run: |
+          set -uo pipefail
+          result=0
+          pnpm exec astro check --js-only > /tmp/smart-promotion-astro-check.log 2>&1 || result=$?
+          echo "Astro checker exit: $result (legacy diagnostics outside scope may exist)"
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          text = pathlib.Path('/tmp/smart-promotion-astro-check.log').read_text(errors='replace')
+          text = re.sub(r'\x1b\[[0-9;]*m', '', text)
+          changed = (
+              'src/astro/components/Promotion/SmartPromotionBanner.astro',
+              'src/astro/tablepress/Home_00.astro',
+              'src/lib/promotions/smartPromotionData.ts',
+              'src/lib/promotions/smartPromotionData.test.ts',
+              'src/lib/promotions/smartPromotionBanner.test.ts',
+              'src/lib/promotions/smartPromotionBanner.behavior.test.ts',
+              'src/astro/components/Promotion/HotPromotionGift.astro',
+              'src/lib/promotions/hotPromotionGift.test.ts',
+              'src/lib/promotions/hotPromotionGift.behavior.test.ts',
+          )
+          lines = text.splitlines()
+          errors = []
+          current = ''
+          for line in lines:
+              matches = [p for p in changed if p in line]
+              if matches:
+                  current = matches[0]
+              elif re.match(r'^src/', line):
+                  current = ''
+              if current and (' - error ' in line or 'Error:' in line):
+                  errors.append(current + ': ' + line.strip())
+          print('\n'.join(errors[:30]) if errors else 'No Astro-check errors detected in Step 4 files.')
+          if errors:
+              sys.exit(1)
+          PY

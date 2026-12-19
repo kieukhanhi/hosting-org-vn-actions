@@ -1,0 +1,9 @@
+page=https://esc.vn/ten-mien-mien-phi
+section=domainfree_05
+cta=https://esc.vn/tao-cv-truc-tuyen
+astro_master_sha=9c107ea0add112d31165e4016aed3a90943cbc89
+check=last-section-no-badge-after-run-39104575246
+
+check=free-domain-offer-to-cvstudio-anchor
+astro_deploy_run=39105191472
+wordpress_update_run=39105082992

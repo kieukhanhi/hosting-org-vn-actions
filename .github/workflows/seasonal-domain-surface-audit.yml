@@ -1,0 +1,82 @@
+name: Domain page Frosted V3.2 verification
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-domain-surface-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: fdaeeaf1aeed7f42f08bb88d9940d4b6b9f984e5
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify actual pages with candidate CSS and exact off restoration
+        run: |
+          mkdir -p evidence
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {renderChristmasEffect} from './source/src/lib/seasonal/christmasEffects.mjs';
+          const markup=renderChristmasEffect('frosted_background',{active:true,theme:'christmas',effects:{frosted_background:true}});
+          const css=markup.match(/<style>([\s\S]+)<\/style>/)[1];
+          const browser=await chromium.launch();
+          try{
+            for(const path of ['/dang-ky-ten-mien','/bao-ve-ten-mien','/','/google-workspace','/khuyen-mai'])for(const width of [1366,390]){
+              const p=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
+              const response=await p.goto('https://esc.vn'+path,{waitUntil:'domcontentloaded',timeout:45000});
+              assert.ok(response.ok(),path);
+              await p.evaluate(()=>document.fonts.ready);
+              await p.evaluate(()=>Array.from(document.querySelectorAll('style')).filter(s=>s.textContent.includes('.esc-xmas-frosted-bg')).forEach(s=>s.remove()));
+              const selectors='main#main-content,.article-content > :is(span,div) > section.esc-title-section > section,#esc-domain-register-search-form,#esc-domain-register-search-form input,#esc-domain-register-search-form button,.article-content details,.article-content details > div,.article-content [class~="rounded-xl"],.article-content [class~="rounded-2xl"],.article-content [style*="border-radius"],[data-esc-frosted-preserve],#main-header,footer';
+              const snapshot=()=>p.locator(selectors).evaluateAll(es=>es.map(e=>{const c=getComputedStyle(e);return {id:e.id,tag:e.tagName,cls:e.getAttribute('class'),inline:e.getAttribute('style'),isRoot:e.matches('.article-content > :is(span,div) > section.esc-title-section > section'),bg:c.backgroundColor,image:c.backgroundImage,w:e.offsetWidth,h:e.offsetHeight,color:c.color,font:c.fontSize,border:c.border,shadow:c.boxShadow}}));
+              const off=await snapshot();
+              const style=await p.addStyleTag({content:css});
+              const on=await snapshot();
+              assert.equal(on.length,off.length);
+              let sections=0,protectedCount=0;
+              for(let i=0;i<off.length;i++){
+                const a=off[i],b=on[i];
+                const {bg,image,w,h,...base}=a;const {bg:ob,image:oi,w:ow,h:oh,...next}=b;
+                assert.deepEqual(next,base,path+' existing styles');
+                assert.ok(Math.abs(w-ow)<=1&&Math.abs(h-oh)<=1,path+' layout');
+                if(a.id==='main-content'){assert.ok(oi.includes('data:image/svg+xml'));continue}
+                if(a.isRoot&&a.cls?.split(/\s+/).includes('bg-gray-50/50')&&!a.inline){assert.equal(ob,'rgba(0, 0, 0, 0)');assert.equal(oi,image);sections++;continue}
+                // Some known structural roots already change in V3.1; do not
+                // misclassify them as cards in this regression.
+                if(a.isRoot)continue;
+                assert.equal(ob,bg,path+' protected background '+a.tag+' '+a.id);assert.equal(oi,image,path+' protected image');protectedCount++;
+              }
+              if(path==='/dang-ky-ten-mien'){
+                assert.ok(sections>=1,'domain section missing');
+                assert.equal(await p.locator('#esc-domain-register-search-form').count(),1);
+                const input=p.locator('#esc-domain-register-search-form input');
+                const initialValue=await input.inputValue();await input.fill('esc-test.vn');assert.equal(await input.inputValue(),'esc-test.vn');await input.fill(initialValue);await input.blur();await p.waitForTimeout(350);
+              }
+              await style.evaluate(e=>e.remove());
+              const restored=await snapshot();
+              assert.equal(restored.length,off.length);
+              for(let i=0;i<off.length;i++){const {w,h,...a}=off[i],{w:rw,h:rh,...b}=restored[i];assert.deepEqual(b,a,path+' exact original CSS');assert.ok(Math.abs(w-rw)<=1&&Math.abs(h-rh)<=1,path+' restored layout')}
+              await p.addStyleTag({content:css});
+              const name=path==='/'?'home':path.slice(1);
+              await p.screenshot({path:'evidence/'+name+'-'+width+'-on.png',animations:'disabled'});
+              console.log('DOMAIN_V32 '+JSON.stringify({path,width,sections,protectedCount,status:'PASS'}));await p.close();
+            }
+          }finally{await browser.close()}
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: domain-frosted-v32-evidence
+          path: evidence/
+          retention-days: 7

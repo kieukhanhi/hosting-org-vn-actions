@@ -1,0 +1,3 @@
+mode=publish
+scope=M66-M77
+reason=Final 12 ZIP QA passed run 38891412182; upload and verify WordPress Builder

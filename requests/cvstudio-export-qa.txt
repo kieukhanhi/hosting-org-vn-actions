@@ -1,0 +1,42 @@
+Real Chromium anonymous CV export and publish-gate QA after deploy, 2026-10-16.
+Source: ngocnhanvo/escvn-astro@da9ad280641160901af40e1e77ed19b229220eaa
+Target: https://esc.vn/tao-cv-truc-tuyen/
+Required: anonymous editor, real downloadable ZIP PNG PDF binary signatures, publish login/domain gate and preserved edited CV.
+
+Diagnostic rerun: capture canvas/export error message in browser after failed PNG download.
+
+Re-run after deploying srcdoc-first iframe fix, source SHA 40ea3643bed07e535e5acf934cac57bdd48f830d.
+
+2026-10-16 M01 regression: assert exactly 1 page in exported A4 PDF after deployed SHA 68d1a9f6d27adbc55eac01fef126962cbea04992; verify ZIP and PNG too.
+
+QA switch: M01 → M26 → M01, preserve edited name in iframe and after reload. Source SHA 480fbab19e35cf69e203878f721cf5b41f85200f. Also test ZIP PNG PDF and deferred publish.
+
+2026-10-16 autosave regression: no manual save button, edited name survives reload; checkbox checked transfers current CV; unchecked keeps independent M26/M01 autosaved drafts; no native overwrite alert. Release SHA 84ae9fd590e6a341e403b7a89ca4300c67655336.
+
+Diagnostic rerun: log state of switch dialog and button on second open after M26 edit (2026-10-16).
+
+Final Chromium QA after disabled backdrop-click close, source SHA 37ffc51097f0837f5ca0ecb925320264925e34d9. Test repeated dialog openings, checked & unchecked reuse, independent autosave and downloads.
+
+2026-10-16 diagnostic continuation: trace click, showModal and close for second switch-popup attempt; do not redo deployment.
+
+2026-10-16 targeted pointerdown/mousedown diagnostics on second CV template picker opening.
+
+2026-10-16 postdeploy QA: verify pointerdown-based CV template picker reopens directly after iframe editing, checkbox reuse behavior and automatic drafts, source 9d2217377f0974764298e1ca3709cddacb6abea6.
+
+Final regression 2026-10-16 CV blank canvas controls: hover actual skills item shows controls, clicking blank paper and Builder outside frame clears toolbar/outline/pencil, normal editing preserved. Deployed SHA c5203059a5e97e56a7d5a6ea793996a76aba3d20.
+
+2026-10-16 rerun after fixing a syntax typo in browser blank-click QA selector; no Astro changes or redeployment.
+
+Final production QA for rich-text pencil dismissal after clicking blank CV paper, source b4d5d0f7af81c41a843d6fd00c9e9085fbf7c783. Recheck outline, ellipsis, icon, outer Builder dismissal, editor and all downloads.
+
+2026-10-16 coordinate-correct Chromium blank click QA rerun; no redeploy; click physically through page mouse at verified visible iframe point.
+
+2026-10-16 CV QA click retest: use only blank coordinates where top-level hit target is iframe (avoid floating chat overlay), existing production commit unchanged.
+
+2026-10-16 pointer event diagnostic: actual click x/y and target inside frame on blank paper; no deploy.
+
+2026-10-16 final prod CV QA: top-level document capture of blank-outside-iframe click clears residual text pencil and row item controls. Astro commit 4a732839d47a4a5b0d6468e70822b8e7ed3ed041 deployed. Test ZIP/PNG/PDF, switch, autosave and deferred publish too.
+
+2026-10-16 routing diagnostic: log outer-document pointer events and iframe window blur on apparent blank click; no FTP deployment needed.
+
+2026-10-16 final CV QA using iframe body dispatch plus real top-level Builder click, retaining previous PDF PNG ZIP, switch, autosave and publish validations.

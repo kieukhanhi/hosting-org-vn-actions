@@ -1,0 +1,37 @@
+name: Seasonal Preview Live QA (read-only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-preview-live-qa.yml'
+      - '.github/scripts/seasonal-preview-live-qa.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: seasonal-builder-preview-live-qa
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify draft toggles, cancel and unchanged WordPress table
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          node --check .github/scripts/seasonal-preview-live-qa.mjs
+          node .github/scripts/seasonal-preview-live-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-preview-live-evidence
+          path: seasonal-preview-live-evidence/
+          retention-days: 7

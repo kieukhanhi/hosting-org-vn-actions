@@ -1,0 +1,80 @@
+name: ESC WebMCP experimental browser QA (not production score)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/agentic-browsing-enabled-qa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  webmcp-enabled:
+    name: Validate deployed WebMCP in test-only browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run Lighthouse with developer-only WebMCP flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts --no-audit --no-fund lighthouse@13.5.0
+          CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          test -n "$CHROME_PATH"
+          export CHROME_PATH
+          "$CHROME_PATH" --version
+          for mode in legacy-flag webmcp-flag; do
+            if [ "$mode" = legacy-flag ]; then
+              FEATURES=WebMCPTesting,DevToolsWebMCPSupport
+            else
+              FEATURES=WebMCP
+            fi
+            echo "WEBMCP_TEST_MODE=$mode FEATURES=$FEATURES"
+            ./node_modules/.bin/lighthouse https://esc.vn/ \
+              --only-categories=agentic-browsing \
+              --output=json --output-path="lighthouse-$mode.json" \
+              --chrome-flags="--headless=new --no-sandbox --disable-dev-shm-usage --enable-features=$FEATURES --enable-experimental-web-platform-features" --quiet || true
+          done
+      - name: Analyze six checks and capture reproduction evidence
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const names=['agent-accessibility-tree','cumulative-layout-shift','llms-txt','webmcp-form-coverage','webmcp-schema-validity','ard-schema'];
+          let anyPassed=false;
+          for(const mode of ['legacy-flag','webmcp-flag']){
+            const file='lighthouse-'+mode+'.json';
+            if(!fs.existsSync(file)){ console.error(mode+' no report');continue;}
+            const data=JSON.parse(fs.readFileSync(file,'utf8'));
+            const out=names.map(id=>{
+              const a=data.audits?.[id];
+              const na=!a || a.scoreDisplayMode==='notApplicable' || a.notApplicable===true;
+              return {id,status:na?'N/A':a.score===1?'PASS':'FAIL',score:a?.score};
+            });
+            const count=out.filter(x=>x.status==='PASS').length;
+            const tool=data.audits?.['webmcp-registered-tools'];
+            const details={mode,count,toolInventoryMode:tool?.scoreDisplayMode,version:data.lighthouseVersion,checks:out};
+            console.log(JSON.stringify(details,null,2));
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              '\n### Experimental WebMCP '+mode+'\n\n'+count+'/6 checks; production WITHOUT flags remains separate.\n\n'+
+              out.map(x=>'- '+x.id+': '+x.status).join('\n')+'\n');
+            if(count===6)anyPassed=true;
+          }
+          if(!anyPassed)process.exit(1);
+          NODE
+      - name: Save test-only Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc-webmcp-testflags-lighthouse
+          path: lighthouse-*.json
+          if-no-files-found: ignore
+          retention-days: 14

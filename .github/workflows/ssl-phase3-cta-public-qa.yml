@@ -1,0 +1,31 @@
+name: Verify SSL phase three public CTAs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase3-cta-public-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm Member and consultation CTAs on current production
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase3-cta-qa.mjs
+          node scripts/ssl-phase3-cta-qa.mjs
+      - name: Save public-only screenshot and QA metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-phase3-cta-qa
+          path: ssl-phase3-cta-qa/
+          retention-days: 30
+          if-no-files-found: warn

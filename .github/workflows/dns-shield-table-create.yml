@@ -1,0 +1,105 @@
+name: DNS Shield step 3 ESC Table
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-table-create.yml']
+permissions:
+  contents: read
+concurrency:
+  group: esc-dns-shield-draft
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Create and verify DNS Shield ESC Table
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          cat > dns-shield-table-create.mjs <<'DNS_SCRIPT'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {mkdirSync,writeFileSync} from 'node:fs';
+          const HOST='https://admin.esc.vn', TABLE='dnsshield_00', PRODUCT=55892, dir='dns-shield-table-evidence';
+          const {WP_ADMIN_URL,WP_ADMIN_USERNAME,WP_ADMIN_PASSWORD}=process.env;
+          assert.ok(WP_ADMIN_URL&&WP_ADMIN_USERNAME&&WP_ADMIN_PASSWORD);
+          assert.equal(new URL(WP_ADMIN_URL.includes('://')?WP_ADMIN_URL:'https://'+WP_ADMIN_URL).origin,HOST);
+          mkdirSync(dir,{recursive:true});
+          const ev={scope:'dnsshield_00 only; no page/product/menu/build writes',created:0,checks:{}};
+          const save=()=>writeFileSync(dir+'/result.json',JSON.stringify(ev,null,2));
+          const fields=['key','api-title','api-price_original','api-price1','api-features'];
+          const labels=['Product ID','Tên sản phẩm','Giá gốc','Giá khuyến mãi','Tính năng'];
+          const values=['55892','itemName.vi','itemPriceRegister.vi','itemPriceRegisterSale.vi','itemDescriptionShort.vi'];
+          const data=[fields,labels,values];
+          const name='ESC DNS SHIELD', description='DNS Shield — tham chiếu sản phẩm WooCommerce';
+          const browser=await chromium.launch({headless:true});const context=await browser.newContext();const page=await context.newPage();
+          try{
+           await page.goto(HOST+'/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+           if(await page.locator('#user_login').isVisible().catch(()=>false)){
+            await page.locator('#user_login').fill(WP_ADMIN_USERNAME);await page.locator('#user_pass').fill(WP_ADMIN_PASSWORD);
+            const m=(await page.locator('#loginform').innerText()).match(/(\d+)\s*([+\-x×*])\s*(\d+)\s*(?:=|\?)/i);
+            if(m){const f=page.locator('#loginform input[name*="captcha" i],#loginform input[id*="captcha" i],#loginform input[type="number"]').first();assert.ok(await f.count(),'Unsupported login verification');await f.fill(String(m[2]==='+'?+m[1]+ +m[3]:m[2]==='-'?+m[1]- +m[3]:+m[1]* +m[3]));}
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),page.locator('#wp-submit').click()]);
+           }
+           assert.equal(new URL(page.url()).origin,HOST);assert.ok(new URL(page.url()).pathname.startsWith('/wp-admin/'),'WP login failed');
+           const nr=await context.request.get(HOST+'/wp-admin/admin-ajax.php?action=rest-nonce');assert.equal(nr.status(),200);const nonce=(await nr.text()).trim();assert.match(nonce,/^[a-f0-9]{10}$/);
+           async function get(path,missing=false){const r=await context.request.get(HOST+path,{headers:{'X-WP-Nonce':nonce,Accept:'application/json'},maxRedirects:0,timeout:30000});if(missing&&r.status()===404)return null;assert.equal(r.status(),200,'GET '+path+' HTTP '+r.status());return r.json();}
+           const ppath='/wp-json/wp/v2/product/'+PRODUCT+'?context=edit', wcpath='/wp-json/wc/v3/products/'+PRODUCT+'?context=edit';
+           const p=await get(ppath),wc=await get(wcpath);
+           assert.equal(p.id,PRODUCT);assert.ok(['draft','publish'].includes(p.status),'Unexpected product status');assert.equal(String(p.acf.member_product_id),'800100');assert.equal(wc.name,'DNS Shield');assert.equal(wc.status,p.status,'Product status mismatch');assert.equal(wc.regular_price,'499000');assert.equal(wc.sale_price,'199000');
+           const before=await get('/wp-json/wp/v2/pages?slug=dns-shield&context=edit&status=publish,draft&per_page=20&_fields=id,slug,status,modified_gmt,content,acf');
+           const prefix='/wp-json/tablepress/v1/tables/prefix/dnsshield?per_page=100';
+           const tablePath=id=>'/wp-json/tablepress/v1/table/'+id;
+           const list=await get(prefix);assert.ok(Array.isArray(list),'Prefix inventory invalid');
+           const existing=list.find(t=>t.id===TABLE);
+           function verify(t,id=TABLE,checkMeta=true){assert.ok(t,'Table missing');assert.equal(t.id,id);assert.deepEqual(t.fields.map(f=>f.key),fields);assert.equal(t.items.length,1);for(let i=0;i<fields.length;i++)assert.equal(String(t.items[0][fields[i]]),values[i]);if(checkMeta)assert.equal(t.meta.api,'Product');}
+           ev.checks.preflight={product:PRODUCT,price:wc.sale_price,regular:wc.regular_price,status:p.status,matchingTables:list.map(t=>t.id)};save();
+           if(existing){verify(existing);ev.skipped=1;}
+           else{
+            assert.equal(list.length,0,'Existing DNS Shield table needs manual review; no duplicate creation');
+            const ref=await get(tablePath('microsoft365_00'));assert.equal(ref.meta.api,'Product');assert.ok(ref.items.some(x=>x.key),'Product reference schema unavailable');
+            async function formPage(action,id=''){const r=await context.request.get(HOST+'/wp-admin/admin.php?page=tablepress&action='+action+(id?'&table_id='+encodeURIComponent(id):''));assert.equal(r.status(),200);return r.text();}
+            function editInfo(html,id){const identity=html.match(/tp\.table\s*=\s*\{\s*id:\s*'([^']+)'/);const n=html.match(/tp\.nonces\s*=\s*\{\s*edit_table:\s*'([A-Za-z0-9]+)'/);assert.equal(identity?.[1],id);assert.ok(n,'Edit nonce missing');assert.match(html,/currentUserCanEditTableId:\s*true\b/);return n[1];}
+            editInfo(await formPage('edit','microsoft365_00'),'microsoft365_00');
+            await page.goto(HOST+'/wp-admin/admin.php?page=tablepress&action=import',{waitUntil:'domcontentloaded'});
+            const importNonce=await page.locator('input[name="_wpnonce"]').first().inputValue();assert.ok(importNonce.length>4);
+            const desired={id:TABLE,name,description,data,options:{table_head:true,table_foot:false,alternating_row_colors:false,row_hover:false,print_name:false,print_description:false,use_datatables:false}};
+            const imp=await context.request.post(HOST+'/wp-admin/admin-post.php',{form:{action:'tablepress_import',_wpnonce:importNonce,'import[source]':'form-field','import[form-field]':JSON.stringify(desired),'import[type]':'add','import[existing_table]':''},timeout:90000});
+            assert.equal(imp.status(),200,'Import status');const u=new URL(imp.url());assert.equal(u.origin,HOST);assert.equal(u.searchParams.get('message'),'success_import');const id=u.searchParams.get('table_id');assert.match(id,/^dnsshield_[a-z0-9_]+$/);ev.created=1;ev.importedId=id;save();
+            verify(await get(tablePath(id)),id,false);
+            if(id!==TABLE)assert.equal(await get(tablePath(TABLE),true),null,'Target already exists');
+            const en=editInfo(await formPage('edit',id),id);
+            await page.goto(HOST+'/wp-admin/admin.php?page=tablepress&action=export',{waitUntil:'domcontentloaded'});
+            const exportNonce=await page.locator('input[name="_wpnonce"]').first().inputValue();assert.ok(exportNonce.length>4);
+            const er=await context.request.post(HOST+'/wp-admin/admin-post.php',{form:{action:'tablepress_export',_wpnonce:exportNonce,'export[tables_list]':id,'export[format]':'json','export[csv_delimiter]':',','export[zip_file]':'false'},timeout:30000});
+            assert.equal(er.status(),200);const raw=await er.json();assert.equal(raw.id,id);assert.deepEqual(raw.data,data);assert.ok(raw.options&&raw.visibility);
+            const sr=await context.request.post(HOST+'/wp-admin/admin-ajax.php',{form:{action:'tablepress_save_table',_ajax_nonce:en,'tablepress[id]':id,'tablepress[new_id]':TABLE,'tablepress[name]':name,'tablepress[description]':description,'tablepress[data]':JSON.stringify(data),'tablepress[options]':JSON.stringify(raw.options),'tablepress[visibility]':JSON.stringify(raw.visibility),'tablepress[number][rows]':'3','tablepress[number][columns]':'5',custom_api:'Product',custom_image:'',custom_cols:'1',custom_rows:''},timeout:30000});
+            assert.equal(sr.status(),200);const result=await sr.json();assert.equal(result.success,true,'Table save rejected');assert.equal(result.table_id,TABLE);if(id!==TABLE)assert.equal(await get(tablePath(id),true),null,'Imported alias still exists');
+           }
+           const t=await get(tablePath(TABLE));verify(t);
+           const finalList=await get(prefix);assert.deepEqual(finalList.map(x=>x.id),[TABLE]);
+           const p2=await get(ppath),wc2=await get(wcpath);assert.deepEqual(p2,p,'Product changed');const stableWC=x=>{const {related_ids,...stable}=x;return stable;};assert.deepEqual(stableWC(wc2),stableWC(wc),'WC product changed (excluding computed related_ids)');ev.checks.relatedIdsComputed=true;
+           const after=await get('/wp-json/wp/v2/pages?slug=dns-shield&context=edit&status=publish,draft&per_page=20&_fields=id,slug,status,modified_gmt,content,acf');assert.deepEqual(after,before,'Page changed');
+           ev.checks.table={id:t.id,meta:t.meta,fields:t.fields,items:t.items,settings:t.settings};ev.checks.productUnchanged=true;ev.checks.pageUnchanged=true;ev.checks.unique=true;ev.cleanup_remaining=0;ev.status='STEP3_TABLE_PASS';save();console.log('DNS_TABLE_RESULT '+JSON.stringify(ev));
+          }catch(e){ev.status='PARTIAL';ev.error=String(e.message).slice(0,400);save();console.log('DNS_TABLE_RESULT '+JSON.stringify(ev));throw new Error(ev.error);}
+          finally{await browser.close();}
+          DNS_SCRIPT
+          node --check dns-shield-table-create.mjs
+          node dns-shield-table-create.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-table-evidence
+          path: dns-shield-table-evidence/
+          retention-days: 7

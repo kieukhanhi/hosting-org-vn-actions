@@ -1,0 +1,30 @@
+name: ESC Opt In Audited Mini Scope (Receiver Only)
+on:
+  push:
+    branches: [main]
+    paths: [requests/esc-mini-v6-scope-enable.txt]
+permissions:
+  contents: read
+concurrency:
+  group: esc-wordpress-signed-unzip-release
+  cancel-in-progress: false
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_esc_scope_stage.py
+      - name: Install only the audited WordPress Mini pin with signed readiness and rollback
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          SCOPE_SHA256: 17a4ebc0cbf9abff77838fea8e44011df8ee599ae67e43fed35bbc1a77b19731
+          SCOPE_ASTRO_SHA: 46a08d880146597bcd77c5edd621174b123b42da
+        run: python3 scripts/esc-scope-enable.py

@@ -1,0 +1,140 @@
+name: Smart Promotion Builder Step 5 QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promotion-smart-banner-step5-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-smart-promotion-builder-step5-qa
+  cancel-in-progress: true
+
+jobs:
+  builder-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Verify private source token
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: test -n "$SOURCE_REPO_PAT"
+
+      - name: Checkout Astro master read-only
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: astro
+          persist-credentials: false
+
+      - name: Checkout WordPress PHP master read-only
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+
+      - name: Record exact source revisions
+        shell: bash
+        run: |
+          echo "Astro=$(git -C astro rev-parse HEAD)"
+          echo "PHP=$(git -C php rev-parse HEAD)"
+          test -f astro/docs/esc-smart-promotion-builder.md
+          test -f astro/src/lib/promotions/promotionBuilderBridge.test.ts
+          test -f astro/src/lib/wordpress/previewSnapshot.promotions.test.ts
+          # The Home Preview wrapper belongs to home_00. Never reuse native
+          # Builder S1 row markers on cross-Page promotion display mirrors.
+          for component in SmartPromotionBanner HotPromotionGift; do
+            file="astro/src/astro/components/Promotion/${component}.astro"
+            grep -Fq 'data-esc-promotion-row' "$file"
+            grep -Fq 'data-esc-source-scope' "$file"
+            if grep -Eq 'data-esc-builder-(row|cell-row|image-row)' "$file"; then
+              echo "::error::External promotion mirror must not claim Home Page S1 rows: $file"
+              exit 1
+            fi
+          done
+
+      - name: Verify existing Page-scoped WordPress writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=php/wp-content/plugins/esc-visual-builder
+          php -l "$base/esc-visual-builder.php"
+          php -l "$base/includes/site-config.php"
+          php -l "$base/includes/text-editor.php"
+          php -l "$base/includes/item-manager.php"
+          php "$base/tests/site-config.test.php"
+          grep -Fq 'esc_vb_text_page_owns_table($page_id,$id)' "$base/includes/text-editor.php"
+          grep -Fq "'khuyenmai_00' => [" "$base/includes/site-config.php"
+          grep -Fq "\$schema['link'] = ['type' => 'url']" "$base/includes/site-config.php"
+          grep -Fq "event.data?.type !== \"esc-vb-header-navigate\"" "$base/esc-visual-builder.php"
+          echo 'Page ownership and typed S1 item writer: PASS'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: astro/pnpm-lock.yaml
+
+      - name: Install locked Astro dependencies (no build/deploy)
+        working-directory: astro
+        run: pnpm install --frozen-lockfile
+
+      - name: Test Promotion data, UI interaction and Builder ownership
+        working-directory: astro
+        run: |
+          pnpm exec vitest run \
+            src/lib/promotions/smartPromotionData.test.ts \
+            src/lib/promotions/smartPromotionBanner.test.ts \
+            src/lib/promotions/smartPromotionBanner.behavior.test.ts \
+            src/lib/promotions/hotPromotionGift.test.ts \
+            src/lib/promotions/hotPromotionGift.behavior.test.ts \
+            src/lib/promotions/promotionBuilderBridge.test.ts \
+            src/lib/wordpress/builderSiteConfig.test.ts \
+            src/lib/wordpress/previewSnapshot.promotions.test.ts
+
+      - name: Check Astro TypeScript errors in Step 5 files
+        working-directory: astro
+        shell: bash
+        run: |
+          result=0
+          pnpm exec astro check --js-only > /tmp/promo-builder-astro-check.log 2>&1 || result=$?
+          echo "Full Astro checker exit: $result (pre-existing errors may exist)"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,sys
+          output=re.sub(r'\x1b\[[0-9;]*m','',Path('/tmp/promo-builder-astro-check.log').read_text(errors='replace'))
+          paths=(
+            'src/astro/components/Promotion/SmartPromotionBanner.astro',
+            'src/astro/components/Promotion/HotPromotionGift.astro',
+            'src/pages/esc-builder/preview/[pageId].astro',
+            'src/lib/promotions/promotionBuilderBridge.test.ts',
+            'src/lib/promotions/smartPromotionData.ts',
+            'src/lib/wordpress/previewSnapshot.ts',
+            'src/lib/wordpress/previewSnapshot.promotions.test.ts',
+          )
+          found=[]
+          context=''
+          for line in output.splitlines():
+              for path in paths:
+                  if path in line:
+                      context=path
+                      break
+              else:
+                  if re.match(r'^src/',line): context=''
+              if context and (' - error ' in line or 'Error:' in line):
+                  found.append(context+': '+line.strip())
+          print('\n'.join(found[:30]) if found else 'No Step 5 scoped Astro diagnostics')
+          if found: sys.exit(1)
+          PY

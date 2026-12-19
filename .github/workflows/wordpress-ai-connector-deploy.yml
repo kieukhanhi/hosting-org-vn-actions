@@ -1,0 +1,421 @@
+name: Deploy ESC AI Connector
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['requests/wordpress-ai-connector-deploy.txt']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: escvn-wordpress-ai-connector
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      source_sha: ${{ steps.request.outputs.source_sha }}
+    steps:
+      - name: Validate required secrets
+        shell: bash
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+        run: |
+          set -euo pipefail
+          for key in SOURCE_REPO_PAT FTP_SERVER FTP_USERNAME FTP_PASSWORD WP_ADMIN_URL; do
+            test -n "${!key}"
+          done
+          test "$(python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          raw=os.environ['WP_ADMIN_URL'].strip()
+          parsed=urlparse(raw if '://' in raw else 'https://'+raw)
+          print(parsed.hostname or '')
+          PY
+          )" = "admin.esc.vn"
+
+      - name: Checkout deployment request
+        uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+
+      - name: Read requested source revision
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="control/requests/wordpress-ai-connector-deploy.txt"
+          test -f "$file"
+          sha="$(sed -n 's/^source_sha=//p' "$file" | tail -1 | tr -d '\r')"
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout ESC WordPress source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          tools: composer:v2
+
+      - name: Verify exact source and regression
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.request.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git -C source rev-parse HEAD)"
+          echo "escvn-php@master $actual"
+          test "$actual" = "$EXPECTED_SHA"
+          php -l source/wp-content/mu-plugins/esc-ai-connector.php
+          php -l source/wp-content/mu-plugins/esc-ai-oauth.php
+          php -l source/wp-content/mu-plugins/tests/esc-ai-connector-regression.php
+          php -l source/wp-content/mu-plugins/tests/esc-ai-oauth-regression.php
+          python3 -m py_compile source/wp-content/mu-plugins/esc-ai-oauth/patch-chatgpt-cimd.py
+          php source/wp-content/mu-plugins/tests/esc-ai-connector-regression.php source/wp-content/mu-plugins/esc-ai-connector.php
+          php source/wp-content/mu-plugins/tests/esc-ai-oauth-regression.php source/wp-content/mu-plugins/esc-ai-oauth.php source/wp-content/mu-plugins/esc-ai-oauth/composer.json source/wp-content/mu-plugins/esc-ai-oauth/patch-chatgpt-cimd.py
+
+      - name: Fetch pinned official MCP Adapter v0.7.2
+        id: adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/WordPress/mcp-adapter/releases/download/v0.7.2/mcp-adapter.zip"
+          expected="baab734f26bd347a87947d141bb0728a8594ab7f17af03d2ae2e95e31d828b5b"
+          rm -rf /tmp/esc-mcp /tmp/mcp-adapter.zip
+          mkdir -p /tmp/esc-mcp
+          curl -fsSL --retry 3 --retry-delay 2 "$url" -o /tmp/mcp-adapter.zip
+          echo "$expected  /tmp/mcp-adapter.zip" | sha256sum -c -
+          unzip -q /tmp/mcp-adapter.zip -d /tmp/esc-mcp
+          dir="$(find /tmp/esc-mcp -maxdepth 3 -type f -name mcp-adapter.php -printf '%h\n' | head -1)"
+          test -n "$dir"
+          grep -Fq 'Version:           0.7.2' "$dir/mcp-adapter.php"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Build pinned ESC OAuth runtime
+        id: oauth
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/esc-ai-oauth
+          cp -R source/wp-content/mu-plugins/esc-ai-oauth /tmp/esc-ai-oauth
+          composer install --working-dir=/tmp/esc-ai-oauth --no-dev --prefer-dist --no-interaction --no-progress --classmap-authoritative
+          test -f /tmp/esc-ai-oauth/vendor/autoload.php
+          composer show --working-dir=/tmp/esc-ai-oauth wp-media/mcp-oauth --format=json > /tmp/esc-ai-oauth-package.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path('/tmp/esc-ai-oauth-package.json').read_text())
+          versions=data.get('versions') or []
+          if '2.0.0' not in versions and 'v2.0' not in versions:
+              raise SystemExit(f'Unexpected wp-media/mcp-oauth version: {versions}')
+          print('Pinned MCP OAuth runtime ready:', versions)
+          PY
+          python3 /tmp/esc-ai-oauth/patch-chatgpt-cimd.py /tmp/esc-ai-oauth/vendor/wp-media/mcp-oauth
+          php -l /tmp/esc-ai-oauth/vendor/wp-media/mcp-oauth/inc/Auth/CimdResolver.php
+          php -l /tmp/esc-ai-oauth/vendor/wp-media/mcp-oauth/inc/Auth/ClaudeClientVerifier.php
+          grep -Fq 'ESC ChatGPT CIMD compatibility' /tmp/esc-ai-oauth/vendor/wp-media/mcp-oauth/inc/Auth/CimdResolver.php
+          grep -Fq "token_endpoint_auth_methods_supported" /tmp/esc-ai-oauth/vendor/wp-media/mcp-oauth/inc/Auth/ClaudeClientVerifier.php
+          echo "dir=/tmp/esc-ai-oauth" >> "$GITHUB_OUTPUT"
+
+      - name: Install FTP client
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+
+      - name: Stage and activate MCP Adapter plus ESC connector
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+          MCP_DIR: ${{ steps.adapter.outputs.dir }}
+          OAUTH_DIR: ${{ steps.oauth.outputs.dir }}
+        run: |
+          set -euo pipefail
+          protocol="${FTP_PROTOCOL:-ftp}"
+          case "$protocol" in ftp|ftps|sftp) ;; *) echo "Unsupported FTP protocol"; exit 1;; esac
+          root="/domains/admin.esc.vn/public_html"
+          plugins="$root/wp-content/plugins"
+          mu="$root/wp-content/mu-plugins"
+          stage_plugin=".mcp-adapter-$GITHUB_RUN_ID"
+          backup_plugin=".mcp-adapter-backup-$GITHUB_RUN_ID"
+          stage_connector=".esc-ai-connector-$GITHUB_RUN_ID.tmp"
+          backup_connector=".esc-ai-connector-$GITHUB_RUN_ID.bak"
+          backup_bridge=".esc-ai-github-bridge-$GITHUB_RUN_ID.bak"
+          stage_oauth=".esc-ai-oauth-$GITHUB_RUN_ID"
+          backup_oauth=".esc-ai-oauth-backup-$GITHUB_RUN_ID"
+          stage_oauth_loader=".esc-ai-oauth-$GITHUB_RUN_ID.tmp"
+          backup_oauth_loader=".esc-ai-oauth-$GITHUB_RUN_ID.bak"
+          endpoint="$protocol://$FTP_SERVER"
+
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$endpoint" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 5
+          set net:timeout 45
+          set ssl:verify-certificate no
+          mkdir -p "$plugins/$stage_plugin"
+          mirror -R --delete --parallel=4 "$MCP_DIR/" "$plugins/$stage_plugin/"
+          mirror -R --delete --parallel=4 "$OAUTH_DIR/" "$mu/$stage_oauth/"
+          put "source/wp-content/mu-plugins/esc-ai-connector.php" -o "$mu/$stage_connector"
+          put "source/wp-content/mu-plugins/esc-ai-oauth.php" -o "$mu/$stage_oauth_loader"
+          get "$plugins/$stage_plugin/mcp-adapter.php" -o /tmp/mcp-adapter-stage.php
+          get "$mu/$stage_connector" -o /tmp/esc-ai-connector-stage.php
+          get "$mu/$stage_oauth_loader" -o /tmp/esc-ai-oauth-stage.php
+          get "$mu/$stage_oauth/vendor/autoload.php" -o /tmp/esc-ai-oauth-autoload-stage.php
+          set cmd:fail-exit no
+          mv "$plugins/mcp-adapter" "$plugins/$backup_plugin"
+          mv "$mu/esc-ai-connector.php" "$mu/$backup_connector"
+          mv "$mu/esc-ai-github-bridge.php" "$mu/$backup_bridge"
+          mv "$mu/esc-ai-oauth" "$mu/$backup_oauth"
+          mv "$mu/esc-ai-oauth.php" "$mu/$backup_oauth_loader"
+          set cmd:fail-exit yes
+          mv "$plugins/$stage_plugin" "$plugins/mcp-adapter"
+          mv "$mu/$stage_connector" "$mu/esc-ai-connector.php"
+          mv "$mu/$stage_oauth" "$mu/esc-ai-oauth"
+          mv "$mu/$stage_oauth_loader" "$mu/esc-ai-oauth.php"
+          get "$plugins/mcp-adapter/mcp-adapter.php" -o /tmp/mcp-adapter-live.php
+          get "$mu/esc-ai-connector.php" -o /tmp/esc-ai-connector-live.php
+          get "$mu/esc-ai-oauth.php" -o /tmp/esc-ai-oauth-live.php
+          get "$mu/esc-ai-oauth/vendor/autoload.php" -o /tmp/esc-ai-oauth-autoload-live.php
+          bye
+          LFTP
+
+          cmp "$MCP_DIR/mcp-adapter.php" /tmp/mcp-adapter-stage.php
+          cmp "$MCP_DIR/mcp-adapter.php" /tmp/mcp-adapter-live.php
+          cmp source/wp-content/mu-plugins/esc-ai-connector.php /tmp/esc-ai-connector-stage.php
+          cmp source/wp-content/mu-plugins/esc-ai-connector.php /tmp/esc-ai-connector-live.php
+          cmp source/wp-content/mu-plugins/esc-ai-oauth.php /tmp/esc-ai-oauth-stage.php
+          cmp source/wp-content/mu-plugins/esc-ai-oauth.php /tmp/esc-ai-oauth-live.php
+          cmp /tmp/esc-ai-oauth/vendor/autoload.php /tmp/esc-ai-oauth-autoload-stage.php
+          cmp /tmp/esc-ai-oauth/vendor/autoload.php /tmp/esc-ai-oauth-autoload-live.php
+          echo "MCP Adapter, ESC AI Connector, and OAuth runtime deployed and byte-verified; retired GitHub bridge removed from live path."
+
+      - name: REST route smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          body='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"route-smoke","version":"1.0"}}}'
+          code="$(curl -sS -o /tmp/esc-ai-route.json -w '%{http_code}' -X POST             'https://admin.esc.vn/wp-json/mcp/esc-ai-content'             -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$body")"
+          case "$code" in 401|403) ;; *) echo "Unexpected scoped route status: $code"; cat /tmp/esc-ai-route.json; exit 1;; esac
+          default_code="$(curl -sS -o /tmp/esc-ai-default.json -w '%{http_code}' -X POST             'https://admin.esc.vn/wp-json/mcp/mcp-adapter-default-server'             -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$body")"
+          test "$default_code" = "404"
+          oauth_code="$(curl -sS -D /tmp/esc-ai-oauth.headers -o /tmp/esc-ai-oauth.json -w '%{http_code}' -X POST 'https://admin.esc.vn/wp-json/mcp/mcp-oauth-server' -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$body")"
+          test "$oauth_code" = "401"
+          grep -qi '^www-authenticate: Bearer ' /tmp/esc-ai-oauth.headers
+          echo "Scoped MCP route exists, OAuth route challenges correctly, and generic default server is disabled."
+
+  qa:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Run authenticated ESC AI Connector production QA
+        shell: bash
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$WP_ADMIN_USERNAME"
+          test -n "$WP_ADMIN_PASSWORD"
+          node scripts/wordpress-ai-connector-qa.mjs
+
+  finalize:
+    needs: [deploy, qa]
+    if: ${{ always() && needs.deploy.result == 'success' && needs.qa.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Remove deployment backups server-side after QA PASS
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          protocol="${FTP_PROTOCOL:-ftp}"
+          root="/domains/admin.esc.vn/public_html"
+          endpoint="$protocol://$FTP_SERVER"
+          token="$(openssl rand -hex 32)"
+          token_hash="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
+
+          cat > /tmp/esc-ai-release-cleanup.php <<'PHP'
+          <?php
+          /**
+           * Plugin Name: ESC AI Release Cleanup
+           * Description: One-shot release cleanup. Uploaded by the verified release workflow and self-deletes.
+           */
+          if (!defined('ABSPATH')) {
+              exit;
+          }
+
+          add_action('init', static function (): void {
+              if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+                  || (string) ($_GET['esc_ai_release_cleanup'] ?? '') !== '1') {
+                  return;
+              }
+
+              $provided = (string) ($_SERVER['HTTP_X_ESC_RELEASE_CLEANUP'] ?? '');
+              if (!hash_equals('__TOKEN_HASH__', hash('sha256', $provided))) {
+                  status_header(403);
+                  exit;
+              }
+
+              $remove_tree = null;
+              $remove_tree = static function (string $path) use (&$remove_tree): bool {
+                  if (is_link($path) || is_file($path)) {
+                      return @unlink($path);
+                  }
+                  if (!is_dir($path)) {
+                      return true;
+                  }
+                  $items = @scandir($path);
+                  if ($items === false) {
+                      return false;
+                  }
+                  $ok = true;
+                  foreach ($items as $item) {
+                      if ($item === '.' || $item === '..') {
+                          continue;
+                      }
+                      if (!$remove_tree($path . DIRECTORY_SEPARATOR . $item)) {
+                          $ok = false;
+                      }
+                  }
+                  return @rmdir($path) && $ok;
+              };
+
+              $plugin_backups = glob(WP_PLUGIN_DIR . '/.mcp-adapter-backup-*', GLOB_ONLYDIR) ?: [];
+              $connector_backups = glob(WPMU_PLUGIN_DIR . '/.esc-ai-connector-*.bak') ?: [];
+              $bridge_backups = glob(WPMU_PLUGIN_DIR . '/.esc-ai-github-bridge-*.bak') ?: [];
+              $oauth_backups = glob(WPMU_PLUGIN_DIR . '/.esc-ai-oauth-backup-*', GLOB_ONLYDIR) ?: [];
+              $oauth_loader_backups = glob(WPMU_PLUGIN_DIR . '/.esc-ai-oauth-*.bak') ?: [];
+              $errors = [];
+
+              foreach ($plugin_backups as $path) {
+                  if (!$remove_tree($path)) {
+                      $errors[] = basename($path);
+                  }
+              }
+              foreach ($connector_backups as $path) {
+                  if (!$remove_tree($path)) {
+                      $errors[] = basename($path);
+                  }
+              }
+              foreach ($bridge_backups as $path) {
+                  if (!$remove_tree($path)) {
+                      $errors[] = basename($path);
+                  }
+              }
+              foreach ($oauth_backups as $path) {
+                  if (!$remove_tree($path)) {
+                      $errors[] = basename($path);
+                  }
+              }
+              foreach ($oauth_loader_backups as $path) {
+                  if (!$remove_tree($path)) {
+                      $errors[] = basename($path);
+                  }
+              }
+
+              $remaining_plugins = glob(WP_PLUGIN_DIR . '/.mcp-adapter-backup-*', GLOB_ONLYDIR) ?: [];
+              $remaining_connectors = glob(WPMU_PLUGIN_DIR . '/.esc-ai-connector-*.bak') ?: [];
+              $remaining_bridges = glob(WPMU_PLUGIN_DIR . '/.esc-ai-github-bridge-*.bak') ?: [];
+              $remaining_oauth = glob(WPMU_PLUGIN_DIR . '/.esc-ai-oauth-backup-*', GLOB_ONLYDIR) ?: [];
+              $remaining_oauth_loaders = glob(WPMU_PLUGIN_DIR . '/.esc-ai-oauth-*.bak') ?: [];
+              $self_removed = @unlink(__FILE__) && !file_exists(__FILE__);
+              $ok = empty($errors) && empty($remaining_plugins) && empty($remaining_connectors) && empty($remaining_bridges) && empty($remaining_oauth) && empty($remaining_oauth_loaders) && $self_removed;
+
+              nocache_headers();
+              header('Content-Type: application/json; charset=utf-8');
+              status_header($ok ? 200 : 500);
+              echo wp_json_encode([
+                  'ok' => $ok,
+                  'removed_plugin_backups' => count($plugin_backups),
+                  'removed_connector_backups' => count($connector_backups),
+                  'removed_bridge_backups' => count($bridge_backups),
+                  'remaining_plugin_backups' => count($remaining_plugins),
+                  'remaining_connector_backups' => count($remaining_connectors),
+                  'remaining_bridge_backups' => count($remaining_bridges),
+                  'removed_oauth_backups' => count($oauth_backups),
+                  'removed_oauth_loader_backups' => count($oauth_loader_backups),
+                  'remaining_oauth_backups' => count($remaining_oauth),
+                  'remaining_oauth_loader_backups' => count($remaining_oauth_loaders),
+                  'self_removed' => $self_removed,
+                  'errors' => $errors,
+              ]);
+              exit;
+          }, 0);
+          PHP
+
+          sed -i "s/__TOKEN_HASH__/$token_hash/" /tmp/esc-ai-release-cleanup.php
+
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$endpoint" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 20
+          set ssl:verify-certificate no
+          put /tmp/esc-ai-release-cleanup.php -o $root/wp-content/mu-plugins/esc-ai-release-cleanup.php
+          bye
+          LFTP
+
+          http_code="$(curl -sS --max-time 120 -o /tmp/esc-ai-release-cleanup.json -w '%{http_code}' \
+            -X POST 'https://admin.esc.vn/?esc_ai_release_cleanup=1' \
+            -H "X-ESC-Release-Cleanup: $token")"
+          if [ "$http_code" != "200" ]; then
+            echo "Cleanup endpoint returned HTTP $http_code"
+            cat /tmp/esc-ai-release-cleanup.json
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path('/tmp/esc-ai-release-cleanup.json').read_text())
+          assert data.get('ok') is True, data
+          assert data.get('remaining_plugin_backups') == 0, data
+          assert data.get('remaining_connector_backups') == 0, data
+          assert data.get('remaining_bridge_backups') == 0, data
+          assert data.get('remaining_oauth_backups') == 0, data
+          assert data.get('remaining_oauth_loader_backups') == 0, data
+          assert data.get('self_removed') is True, data
+          print(
+              "Deployment backups cleaned server-side:",
+              f"plugin={data.get('removed_plugin_backups')}",
+              f"connector={data.get('removed_connector_backups')}",
+              f"bridge={data.get('removed_bridge_backups')}",
+              "remaining=0 self_removed=true",
+          )
+          PY

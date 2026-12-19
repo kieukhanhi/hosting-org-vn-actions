@@ -1,0 +1,138 @@
+name: DNS Shield step 6 integrated QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dns-shield-step6-qa.yml']
+permissions:
+  contents: read
+jobs:
+  card:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: 35a9a5356c0736809721add429fdb4e83d5c142e
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          path: source
+      - uses: pnpm/action-setup@v4
+        with: {version: 9}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Read real CMS data and render integrated page
+        working-directory: source
+        shell: bash
+        run: |
+          mkdir -p .dns-qa/pages ../dns-shield-step6-evidence
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          async function read(path){const r=await fetch('https://admin.esc.vn'+path,{signal:AbortSignal.timeout(30000)});assert.equal(r.status,200,path);return r.json();}
+          const [product,table,page]=await Promise.all([read('/wp-json/wp/v2/product/55892'),read('/wp-json/tablepress/v1/table/dnsshield_00'),read('/wp-json/wp/v2/pages/55875')]);
+          assert.equal(product.id,55892);assert.equal(product.status,'publish');assert.equal(String(product.acf.member_product_id),'800100');assert.equal(Number(product.prices.price_register),499000);assert.equal(Number(product.prices.price_register_sale),199000);
+          assert.equal(table.id,'dnsshield_00');assert.equal(table.meta.api,'Product');assert.deepEqual(table.items.map(x=>String(x.key)),['55892']);
+          assert.equal(page.id,55875);assert.equal(page.slug,'dns-shield');assert.equal(page.acf.action,'PublicPage');assert.equal(page.acf.key,'dns-shield');assert.ok(page.acf.cssmore);assert.ok(page.content.rendered.includes('dnsshield_00'));
+          writeFileSync('../dns-shield-step6-evidence/data.json',JSON.stringify({product:55892,member:800100,regular:499000,sale:199000,table:table.id,page:page.id,status:'DATA_PASS'},null,2));
+          writeFileSync('.dns-qa/input.json',JSON.stringify({product,table,page}));
+          NODE
+          cat > .dns-qa/pages/'[mode].astro' <<'ASTRO'
+          ---
+          import assert from "node:assert/strict";
+          import ExtractHTML from "../../src/astroutils/ExtractHTML.astro";
+          import { getData as getProducts } from "../../src/lib/wordpress/products/getData";
+          import { getData as getPages } from "../../src/lib/wordpress/pages/getData";
+          import { transformTableData } from "../../src/lib/wordpress/tablepress/getData";
+          import input from "../input.json";
+          import "../../src/styles/global.css";
+          export function getStaticPaths(){return ["public","preview","changed-price"].map(mode=>({params:{mode}}));}
+          const mode=Astro.params.mode;
+          const product=structuredClone(input.product) as any;
+          if(mode==="changed-price")product.prices.price_register_sale=250000;
+          const dataInfo={image:{},lang:"vi"} as any;
+          const pages=await getPages([structuredClone(input.page)],"https://admin.esc.vn",dataInfo,true);
+          const page=pages.find(p=>p.id===55875)!;
+          assert.ok(page);assert.equal(page.contents?.filter(x=>x.shortcode==="dnsshield_00").length,1);
+          const products=await getProducts([product],"https://admin.esc.vn",pages,true);
+          const table=await transformTableData(structuredClone(input.table),"https://admin.esc.vn",dataInfo,products,pages,true,false,{});
+          assert.equal(String(table.items[0].keyAPI),"55892");
+          assert.equal(Number(table.items[0].price1),mode==="changed-price"?250000:199000);
+          page.contents!.find(x=>x.shortcode==="dnsshield_00")!.data=table;
+          if(mode==="preview")(Astro.locals as any).escBuilderPreview=true;
+          ---
+          <!doctype html><html lang="vi"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><style is:inline set:html={page.cssmore}/></head><body class="font-paragraph"><main class="article-content max-w-[1300px] mx-auto"><ExtractHTML page={page} props={{pages,data_info:dataInfo,basename:"/"}} more={{products}}/></main></body></html>
+          ASTRO
+          cat > dns-step6.config.mjs <<'CONFIG'
+          import {defineConfig} from 'astro/config';
+          import react from '@astrojs/react';
+          import tailwind from '@astrojs/tailwind';
+          export default defineConfig({srcDir:'./.dns-qa',outDir:'./.dns-qa-dist',output:'static',integrations:[react(),tailwind()],vite:{resolve:{alias:{'@':new URL('./src',import.meta.url).pathname}}}});
+          CONFIG
+          pnpm exec astro build --config dns-step6.config.mjs
+      - name: Integrated browser checks
+        working-directory: source
+        shell: bash
+        run: |
+          npm install --prefix /tmp/dns-browser --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          ln -s /tmp/dns-browser/node_modules/playwright node_modules/playwright
+          cat > dns-step6.mjs <<'SCRIPT'
+          import {chromium} from 'playwright';
+          import {writeFileSync} from 'node:fs';
+          const dir='../dns-shield-step6-evidence',result={scope:'Real CMS read-only; actual ExtractHTML + component, isolated local render; no deploy',checks:[],errors:[]};
+          const browser=await chromium.launch();
+          const check=(name,pass,details)=>result.checks.push({name,pass:!!pass,details});
+          try{
+            const p=await browser.newPage();
+            p.on('pageerror',e=>result.errors.push(e.message.slice(0,200)));
+            await p.route('**/api/contact',r=>r.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'}));
+            for(const mode of ['public','preview','changed-price']){
+              await p.setViewportSize({width:1440,height:900});
+              await p.goto('http://127.0.0.1:4321/'+mode+'/',{waitUntil:'domcontentloaded'});
+              const card=p.locator('[data-dns-shield-product-id="55892"]'),root=p.locator('.esc-dns-shield'),qty=p.locator('#domain-count'),total=p.locator('#total-price');
+              const price=mode==='changed-price'?'250.000đ':'199.000đ';
+              check(mode+' card count',await card.count()===1);
+              check(mode+' sale',(await card.locator('[data-dns-shield-sale-price]').allTextContents())[0]===price);
+              check(mode+' regular',(await card.locator('del').allTextContents())[0]==='499.000đ');
+              check(mode+' six features',await card.locator('li').count()===6);
+              check(mode+' registration',await card.locator('a[href="https://member.esc.vn/member/dns_shield.php?zone=santenmien.ap.vn"]').count()===1);
+              const dom=await p.evaluate(()=>({cardInGrid:!!document.querySelector('#bang-gia .price-area [data-dns-shield-product-id]'),calculatorInGrid:!!document.querySelector('#bang-gia .price-area #domain-count'),formInRoot:!!document.querySelector('.esc-dns-shield #registration-form'),faq:document.querySelectorAll('.esc-dns-shield .faq details').length,root:document.querySelectorAll('.esc-dns-shield').length}));
+              check(mode+' layout containment',dom.cardInGrid&&dom.calculatorInGrid&&dom.formInRoot&&dom.faq===8&&dom.root===1,dom);
+              if(await qty.count()===1&&await total.count()===1){
+                for(const [v,expected] of [['1',price],['2',mode==='changed-price'?'500.000đ':'398.000đ'],['0','—'],['1001','—'],['1.5','—']]){
+                  await qty.fill(v);check(mode+' quantity '+v,(await total.textContent())===expected,await total.textContent());
+                }
+                await qty.fill('1');
+              }else check(mode+' calculator exists',false);
+              const faq=p.locator('.faq details');check(mode+' FAQ count',await faq.count()===8);
+              if(await faq.count()){await faq.first().locator('summary').click();check(mode+' FAQ open',await faq.first().evaluate(e=>e.open));}
+              const direct=p.locator('[data-mode=direct]');if(await direct.count()){await direct.click();check(mode+' DNS demo',await direct.getAttribute('aria-pressed')==='true');}
+              if(mode==='preview')check('preview source coordinates',await card.getAttribute('data-esc-builder-row').catch(()=>null)==='0'&&await p.locator('[data-tablepress-preview="dnsshield_00"]').count()===1);
+              for(const [w,h] of [[1440,900],[768,1024],[390,844]]){
+                await p.setViewportSize({width:w,height:h});check(mode+' no overflow '+w,await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+                await p.screenshot({path:dir+'/'+mode+'-'+w+'.png',fullPage:true});
+              }
+            }
+            check('no browser exceptions',result.errors.length===0,result.errors);
+          }catch(e){check('execution',false,String(e.message).slice(0,400));}
+          finally{result.status=result.checks.every(x=>x.pass)?'INTEGRATED_QA_PASS':'INTEGRATED_QA_FAIL';writeFileSync(dir+'/result.json',JSON.stringify(result,null,2));console.log('STEP6 '+JSON.stringify(result));await browser.close();}
+          if(result.status!=='INTEGRATED_QA_PASS')process.exitCode=1;
+          SCRIPT
+          python3 -m http.server 4321 --bind 127.0.0.1 --directory .dns-qa-dist >/tmp/dns-step6-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4321/public/ >/dev/null && break; sleep 1; done
+          node dns-step6.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-shield-step6-evidence
+          path: dns-shield-step6-evidence/
+          retention-days: 7

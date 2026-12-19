@@ -1,0 +1,48 @@
+name: ESC Microsoft EN FAQ Import Recovery
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/microsoft-licenses-stage3-recover.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-microsoft-licenses-stage3-cms
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify recovery script
+        run: |
+          python3 -m py_compile scripts/wordpress-microsoft-licenses-stage3-recover.py
+          python3 -m py_compile scripts/wordpress-home-en-sync.py
+      - name: Verify 136 and rename to the approved English FAQ ID only
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: python3 scripts/wordpress-microsoft-licenses-stage3-recover.py
+      - name: Archive only public before/readback evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-licenses-stage3-recovery-${{ github.run_id }}
+          path: artifacts/microsoft-licenses-stage3-recover/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Clean private table backups
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os,shutil
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'esc-microsoft-licenses-stage3'
+          if p.exists():shutil.rmtree(p)
+          print('STAGE3_PRIVATE_TABLE_BACKUPS_CLEANED')
+          PY

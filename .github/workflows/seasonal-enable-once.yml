@@ -1,0 +1,26 @@
+name: Enable Seasonal Theme
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seasonal-enable-once.yml'
+      - '.github/scripts/seasonal-enable-once.mjs'
+permissions:
+  contents: read
+jobs:
+  enable:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Enable only Seasonal Theme master switch
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node .github/scripts/seasonal-enable-once.mjs

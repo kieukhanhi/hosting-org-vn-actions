@@ -1,0 +1,102 @@
+name: Homepage mobile domain list QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/home-domain-mobile-qa.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - name: Install matching Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify release and responsive behaviour
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {chromium} from 'playwright';
+          const site='https://esc.vn';
+          const sha='1d65cf422fcc07ee79355c43a56b435c0025ff46';
+          fs.mkdirSync('domain-qa',{recursive:true});
+          const browser=await chromium.launch();
+          try{
+            const ctx=await browser.newContext();
+            let marker;
+            const deadline=Date.now()+120000;
+            while(Date.now()<deadline){
+              const res=await ctx.request.get(site+'/esc-release.json?qa='+Date.now(),{timeout:10000,headers:{'Cache-Control':'no-cache'}}).catch(()=>null);
+              marker=res?.ok()?await res.json().catch(()=>null):null;
+              console.log('DEPLOY_STATUS',marker?.commit);
+              if(marker?.commit===sha&&marker?.target==='esc.vn')break;
+              await new Promise(r=>setTimeout(r,8000));
+            }
+            assert.equal(marker?.commit,sha,'DEPLOY_TIMEOUT: wrong source');
+            assert.equal(marker.target,'esc.vn');
+            await ctx.close();
+            console.log('DEPLOY_READY');
+            for(const width of [320,375,390,430,768,1440]){
+              const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
+              try{
+                const page=await context.newPage();
+                const response=await page.goto(site+'/?domainqa='+Date.now(),{waitUntil:'load',timeout:60000});
+                assert.equal(response.status(),200);
+                const button=page.locator('[data-home-domain-toggle]');
+                assert.equal(await button.count(),1);
+                const group=button.locator('..');
+                const cards=group.locator(':scope > div');
+                const visible=group.locator(':scope > div:visible');
+                const total=await cards.count();
+                assert.ok(total>7,'No extra domains');
+                const vn=cards.filter({has:page.locator('span.text-primary',{hasText:/^\.vn$/})}).first();
+                const condition=vn.locator('span.italic');
+                assert.ok(await condition.count(),'Missing .vn condition');
+                const display=await condition.evaluate(e=>getComputedStyle(e).display);
+                const conditionBelow=await condition.evaluate(e=>e.getBoundingClientRect().top>=e.previousElementSibling.getBoundingClientRect().bottom-1);
+                assert.equal(conditionBelow,true,'Condition must be below price '+width);
+                const banner=page.locator('[data-esc-smart-banner]');
+                if(width<768){
+                  assert.equal(await visible.count(),7,'Default count '+width);
+                  assert.equal(display,'block','Condition must wrap '+width);
+                  assert.equal(await button.isVisible(),true);
+                  assert.equal(await button.getAttribute('aria-expanded'),'false');
+                  const before=await banner.evaluate(el=>({y:el.getBoundingClientRect().top+window.scrollY})).catch(()=>null);
+                  await page.screenshot({path:'domain-qa/'+width+'-collapsed.png'});
+                  await button.click();
+                  assert.equal(await visible.count(),total,'Expanded count '+width);
+                  assert.equal(await button.getAttribute('aria-expanded'),'true');
+                  assert.match(await button.innerText(),/Thu gọn/);
+                  const after=await banner.evaluate(el=>({y:el.getBoundingClientRect().top+window.scrollY})).catch(()=>null);
+                  if(before&&after)assert.ok(after.y>before.y,'Banner did not move');
+                  await page.screenshot({path:'domain-qa/'+width+'-expanded.png'});
+                  await button.click();
+                  assert.equal(await visible.count(),7,'Collapse count '+width);
+                  assert.match(await button.innerText(),/Xem thêm/);
+                  assert.equal(await button.getAttribute('aria-expanded'),'false');
+                }else{
+                  assert.equal(await visible.count(),total,'Desktop must show all');
+                  assert.equal(await button.isVisible(),false);
+                  assert.equal(display,'block','Desktop condition must wrap');
+                  await page.screenshot({path:'domain-qa/'+width+'-desktop.png'});
+                }
+                console.log('PASS',width,total);
+              }finally{await context.close()}
+            }
+            console.log('QA_PASS');
+          }finally{await browser.close()}
+          JS
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: homepage-domain-mobile-qa
+          path: domain-qa/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,1 @@
+Kiểm thử PHP ESC Table: Nguồn API Không sử dụng phải khóa/bỏ chọn Product/Post, Save Changes gửi null và xóa hợp đồng cũ; kiểm thử REST fail-closed. Source ngocnhanvo/escvn-php master e07ce47cd68c75b365f219189ca9e470a7b4fd11. 17/12/2026.

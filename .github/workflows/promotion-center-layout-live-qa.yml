@@ -1,0 +1,39 @@
+name: Promotion Center layout live QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/promotion-center-layout-live-qa.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate layout QA request
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'page=/khuyen-mai' requests/promotion-center-layout-live-qa.txt
+          grep -Fqx 'source_sha=a99d799dee83f16681182035a3db549125a2cae6' requests/promotion-center-layout-live-qa.txt
+          node --check scripts/promotion-center-layout-live-qa.mjs
+      - name: Install Playwright driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify live promotion layout
+        run: node scripts/promotion-center-layout-live-qa.mjs
+      - name: Upload layout evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promotion-center-layout-live-${{ github.run_id }}
+          path: promotion-layout-live-evidence/
+          if-no-files-found: warn
+          retention-days: 7

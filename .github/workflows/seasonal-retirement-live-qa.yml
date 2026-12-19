@@ -1,0 +1,46 @@
+name: Seasonal retired options live QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seasonal-retirement-live-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Check live WordPress settings without saving
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch();
+          try{
+            const p=await browser.newPage();
+            await p.goto('https://admin.esc.vn/wp-admin/',{waitUntil:'domcontentloaded',timeout:60000});
+            if(await p.locator('#user_login').isVisible().catch(()=>false)){
+              await p.locator('#user_login').fill(process.env.WP_ADMIN_USERNAME);
+              await p.locator('#user_pass').fill(process.env.WP_ADMIN_PASSWORD);
+              await Promise.all([p.waitForNavigation({waitUntil:'domcontentloaded'}),p.locator('#wp-submit').click()]);
+            }
+            await p.goto('https://admin.esc.vn/wp-admin/edit.php?post_type=page&page=esc-visual-builder&esc_vb_page=248',{waitUntil:'domcontentloaded',timeout:60000});
+            await p.locator('#esc-vb-seasonal-open').click();
+            await p.locator('#esc-vb-seasonal-config').waitFor({state:'visible',timeout:20000});
+            const fields=await p.locator('#esc-vb-seasonal-form [data-seasonal-key]').evaluateAll(es=>es.map(e=>e.dataset.seasonalKey));
+            const effects=fields.filter(k=>k.startsWith('effects.')).sort();
+            assert.deepEqual(effects,['effects.frosted_background','effects.logo_hat','effects.menu_background','effects.pine_decoration']);
+            assert.ok(!fields.some(k=>k.startsWith('performance.')||k==='assets.christmas_lights_url'));
+            assert.deepEqual(fields.filter(k=>k.startsWith('assets.')).sort(),['assets.menu_background_url','assets.pine_decoration_url']);
+            assert.ok(fields.includes('enabled')&&fields.includes('display_scope'));
+            assert.equal(await p.locator('#esc-vb-seasonal-save').isDisabled(),true);
+            console.log('SEASONAL_RETIREMENT_UI_PASS '+JSON.stringify({effects,media:2,unchanged:true}));
+          }finally{await browser.close()}
+          NODE

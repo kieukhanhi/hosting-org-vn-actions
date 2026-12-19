@@ -1,0 +1,12 @@
+mode=baseline-api-only
+source=escvn-astro/master
+wp_api=https://admin.esc.vn
+production_deploy=false
+retry=fix-powershell-variable-casing
+retry=explicit-probe-samples
+retry=avoid-measure-alias
+baseline_build=run-once-no-deploy
+
+scenario=vps-api-only
+production_deploy=false
+runner_label=esc-geo-bench-win2016

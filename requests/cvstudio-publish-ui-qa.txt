@@ -1,0 +1,1 @@
+2026-12-09: Rerun production CV FTPS direct-host verification after fixing QA certificate-panel scope. Astro source 9b66115afbc9e6c7b3942127aa7183cab1dd615c. Confirm template.thegioihosting.io.vn is used directly with no ftp. prefix; mock-only publisher, no real FTP credentials or transfers.

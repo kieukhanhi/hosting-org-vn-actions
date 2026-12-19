@@ -1,0 +1,4 @@
+ESC Agent production QA after diagonal resize clamp fix
+astro_source_sha=3b3d09e717336fc9289894657e285150bf43cc20
+php_source_sha=b8fc4f6975b55feff8dbbb21f62e9e3ecb82247e
+qa_source_sha=7481f9255c3947a215c75ac37d516a0898d83bcc

@@ -1,0 +1,94 @@
+name: ESC Visual Builder regression QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/esc-builder-regression-qa.txt']
+permissions:
+  contents: read
+concurrency:
+  group: esc-builder-regression-qa
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      phase: ${{ steps.request.outputs.phase }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate locked source SHAs
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          source requests/esc-builder-regression-qa.txt
+          [[ "$PHP_SHA" =~ ^[a-f0-9]{40}$ && "$ASTRO_SHA" =~ ^[a-f0-9]{40}$ ]]
+          echo "PHP_SHA=$PHP_SHA" >> "$GITHUB_ENV"
+          echo "ASTRO_SHA=$ASTRO_SHA" >> "$GITHUB_ENV"
+          phase="${QA_PHASE:-production}"
+          [[ "$phase" == source || "$phase" == production ]]
+          echo "phase=$phase" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-astro
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: astro
+          persist-credentials: false
+      - name: Verify source revision and PHP regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C php rev-parse HEAD)" = "$PHP_SHA"
+          test "$(git -C astro rev-parse HEAD)" = "$ASTRO_SHA"
+          find php/wp-content/plugins/esc-visual-builder -name '*.php' -print0 | xargs -0 -n1 php -l > /tmp/builder-php-lint.txt
+          tail -n 6 /tmp/builder-php-lint.txt
+          php php/wp-content/plugins/esc-visual-builder/tests/key-value-content.php
+          php php/wp-content/plugins/esc-visual-builder/tests/site-config.test.php
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: astro/pnpm-lock.yaml
+      - name: Install Astro test dependencies
+        working-directory: astro
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Run Builder REST, Product batch and activation tests
+        working-directory: astro
+        run: pnpm exec vitest run src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderSiteConfig.test.ts src/lib/wordpress/builderSectionDrafts.test.ts
+
+  browser:
+    needs: validate
+    if: needs.validate.outputs.phase == 'production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install matching Chromium driver
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Verify live Visual Builder inspector read-only
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/esc-builder-preview-browser-qa.mjs

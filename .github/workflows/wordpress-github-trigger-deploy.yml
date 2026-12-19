@@ -1,0 +1,397 @@
+name: Deploy ESC GitHub Trigger Runtime
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'requests/wordpress-github-trigger-deploy.txt'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: escvn-actions-wordpress-github-trigger-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Validate required secrets
+        shell: bash
+        env:
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_REPO_PAT"
+          test -n "$FTP_SERVER"
+          test -n "$FTP_USERNAME"
+          test -n "$FTP_PASSWORD"
+          test -n "$WP_ADMIN_URL"
+
+      - name: Checkout deployment request
+        uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: true
+
+      - name: Resolve requested source revision
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="control/requests/wordpress-github-trigger-deploy.txt"
+          test -f "$request_file"
+          expected_sha="$(sed -n 's/^source_sha=//p' "$request_file" | tail -n 1 | tr -d '\r')"
+          if ! printf '%s' "$expected_sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Invalid source_sha in deployment request."
+            exit 1
+          fi
+          echo "expected_sha=$expected_sha" >> "$GITHUB_OUTPUT"
+          scope="$(sed -n 's/^scope=//p' "$request_file" | tail -n 1 | tr -d '\r')"
+          case "$scope" in ""|variant-journal|mini-admin-toast) ;; *) exit 1;; esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout ESC WordPress production source
+        uses: actions/checkout@v4
+        with:
+          repository: ngocnhanvo/escvn-php
+          ref: master
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+
+      - name: Verify production source revision
+        working-directory: source
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.request.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          actual_sha="$(git rev-parse HEAD)"
+          echo "Deploying escvn-php@master $actual_sha"
+          test "$actual_sha" = "$EXPECTED_SHA"
+
+      - name: Validate GitHub trigger runtime
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l wp-content/plugins/github-trigger/vcs-build-trigger.php
+          php -l wp-content/plugins/github-trigger/vcs-hook.php
+          php -l wp-content/plugins/github-trigger/vcs-mini-events.php
+          php -l wp-content/mu-plugins/esc-mini-build.php
+          php -l esc-mini-activate.php
+          php -l unzip-v2.php
+          php -l tests/esc-mini-activate.test.php
+          php tests/esc-mini-activate.test.php
+          php -l wp-content/mu-plugins/tests/esc-mini-queue-regression.php
+          php wp-content/mu-plugins/tests/esc-mini-queue-regression.php
+          php -l wp-content/plugins/github-trigger/tests/mini-events-regression.php
+          php wp-content/plugins/github-trigger/tests/mini-events-regression.php
+          php -l wp-content/plugins/github-trigger/pages/endpoint.php
+          php -l wp-content/plugins/github-trigger/redirects/endpoint.php
+          php -l wp-content/plugins/github-trigger/menus/endpoint.php
+          php -l wp-content/mu-plugins/disable-plugins-for-api.php
+          php -l wp-content/themes/vibe-code-theme/functions.php
+          php -l wp-content/themes/vibe-code-theme/inc/context-module-loader.php
+          php -l wp-content/mu-plugins/esc-github-trigger-config.php
+          php -l wp-content/mu-plugins/esc-buildhub-direct.php
+          grep -Eq "define\\('ESC_DIRECT_BUILD_ENABLED', (true|false)\\)" wp-content/mu-plugins/esc-buildhub-direct.php
+          grep -Fq 'sodium_crypto_sign_verify_detached' wp-content/mu-plugins/esc-buildhub-direct.php
+          grep -Fq "define('VCS_GH_OWNER', 'webnvnesc')" wp-content/mu-plugins/esc-github-trigger-config.php
+          grep -Fq "define('VCS_GH_REPO', 'vps-buildweb')" wp-content/mu-plugins/esc-github-trigger-config.php
+          php -l wp-content/plugins/github-trigger/tests/build-status-regression.php
+          php wp-content/plugins/github-trigger/tests/build-status-regression.php
+          php -l wp-content/mu-plugins/tests/esc-direct-latency-regression.php
+          php wp-content/mu-plugins/tests/esc-direct-latency-regression.php
+          grep -Fq "define('VCS_GH_OWNER', 'webnvnesc')" wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "define('VCS_GH_REPO', 'vps-buildweb')" wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "define('VCS_GH_WORKFLOW', 'build-esc.yml')" wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "Không tìm thấy run Build Hub sau 5 phút." wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "private const BUILD_LOCK_OPTION = 'vcs_build_lock'" wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "'code' => 'build_in_progress'" wp-content/plugins/github-trigger/vcs-build-trigger.php
+          grep -Fq "data.code === 'build_in_progress'" wp-content/plugins/github-trigger/vcs-build-trigger.js
+
+      - name: Resolve WordPress FTP path
+        id: wp_path
+        shell: bash
+        env:
+          WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+        run: |
+          set -euo pipefail
+          host="$(python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          raw = os.environ["WP_ADMIN_URL"].strip()
+          parsed = urlparse(raw if "://" in raw else "https://" + raw)
+          if not parsed.hostname:
+              raise SystemExit("Unable to resolve hostname from WP_ADMIN_URL")
+          print(parsed.hostname)
+          PY
+          )"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "remote_wp_root=/domains/$host/public_html" >> "$GITHUB_OUTPUT"
+
+      - name: Install FTP client
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y lftp
+
+      - name: Deploy GitHub trigger runtime through FTP
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+          REMOTE_WP_ROOT: ${{ steps.wp_path.outputs.remote_wp_root }}
+          DEPLOY_SCOPE: ${{ steps.request.outputs.scope }}
+        run: |
+          set -euo pipefail
+          protocol="${FTP_PROTOCOL:-ftp}"
+          export protocol FTP_SERVER FTP_USERNAME FTP_PASSWORD
+
+          ftp_url="$(python3 - <<'PY'
+          import os
+          from urllib.parse import quote
+          protocol = os.environ.get("protocol", "ftp")
+          server = os.environ["FTP_SERVER"]
+          username = quote(os.environ["FTP_USERNAME"], safe="")
+          password = quote(os.environ["FTP_PASSWORD"], safe="")
+          print(f"{protocol}://{username}:{password}@{server}")
+          PY
+          )"
+
+          if [[ "${DEPLOY_SCOPE:-}" == "mini-admin-toast" ]]; then
+            root="wp-content/mu-plugins"
+            loader="$root/esc-mini-build.php"
+            php_asset="$root/esc-mini-admin-toast/esc-mini-admin-toast.php"
+            js_asset="$root/esc-mini-admin-toast/esc-mini-admin-toast.js"
+            php -l "source/$php_asset"
+            node --check "source/$js_asset"
+            php source/wp-content/mu-plugins/tests/esc-mini-admin-toast.test.php
+            node --test source/wp-content/mu-plugins/tests/esc-mini-admin-toast.browser.test.cjs
+            temp="$(mktemp -d)"
+            trap 'rm -rf "$temp"' EXIT
+            stamp="${GITHUB_RUN_ID:?}"
+            lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 20
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          get "$REMOTE_WP_ROOT/$loader" -o "$temp/loader.before"
+          set cmd:fail-exit no
+          mkdir -p "$REMOTE_WP_ROOT/$root/esc-mini-admin-toast"
+          set cmd:fail-exit yes
+          put "source/$php_asset" -o "$REMOTE_WP_ROOT/$php_asset.$stamp.incoming.php"
+          put "source/$js_asset" -o "$REMOTE_WP_ROOT/$js_asset.$stamp.incoming"
+          put "source/$loader" -o "$REMOTE_WP_ROOT/$loader.$stamp.incoming.php"
+          get "$REMOTE_WP_ROOT/$php_asset.$stamp.incoming.php" -o "$temp/module.stage"
+          get "$REMOTE_WP_ROOT/$js_asset.$stamp.incoming" -o "$temp/script.stage"
+          get "$REMOTE_WP_ROOT/$loader.$stamp.incoming.php" -o "$temp/loader.stage"
+          bye
+          LFTP
+            cmp "source/$php_asset" "$temp/module.stage"
+            cmp "source/$js_asset" "$temp/script.stage"
+            cmp "source/$loader" "$temp/loader.stage"
+            if lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          set net:timeout 20
+          set net:max-retries 2
+          mv "$REMOTE_WP_ROOT/$php_asset.$stamp.incoming.php" "$REMOTE_WP_ROOT/$php_asset"
+          mv "$REMOTE_WP_ROOT/$js_asset.$stamp.incoming" "$REMOTE_WP_ROOT/$js_asset"
+          mv "$REMOTE_WP_ROOT/$loader.$stamp.incoming.php" "$REMOTE_WP_ROOT/$loader"
+          get "$REMOTE_WP_ROOT/$php_asset" -o "$temp/module.after"
+          get "$REMOTE_WP_ROOT/$js_asset" -o "$temp/script.after"
+          get "$REMOTE_WP_ROOT/$loader" -o "$temp/loader.after"
+          bye
+          LFTP
+            then
+              if cmp "source/$php_asset" "$temp/module.after" && cmp "source/$js_asset" "$temp/script.after" && cmp "source/$loader" "$temp/loader.after"; then
+                echo "ESC_MINI_ADMIN_TOAST_WORDPRESS=PASS"
+                exit 0
+              fi
+            fi
+            lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          set net:max-retries 2
+          set net:timeout 20
+          put "$temp/loader.before" -o "$REMOTE_WP_ROOT/$loader.$stamp.rollback.php"
+          mv "$REMOTE_WP_ROOT/$loader.$stamp.rollback.php" "$REMOTE_WP_ROOT/$loader"
+          get "$REMOTE_WP_ROOT/$loader" -o "$temp/loader.restored"
+          bye
+          LFTP
+            cmp "$temp/loader.before" "$temp/loader.restored"
+            echo "ESC_MINI_ADMIN_TOAST_ROLLBACK=PASS"
+            exit 1
+          fi
+
+          if [[ "${DEPLOY_SCOPE:-}" == "variant-journal" ]]; then
+            php source/wp-content/plugins/github-trigger/tests/variant-journal.test.php
+            first="wp-content/plugins/github-trigger/vcs-mini-events.php"
+            second="wp-content/mu-plugins/esc-mini-build.php"
+            temp="$(mktemp -d)"
+            trap 'rm -rf "$temp"' EXIT
+            stamp="${GITHUB_RUN_ID:?}"
+            lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 20
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          get "$REMOTE_WP_ROOT/$first" -o "$temp/first.before"
+          get "$REMOTE_WP_ROOT/$second" -o "$temp/second.before"
+          put "source/$first" -o "$REMOTE_WP_ROOT/$first.$stamp.incoming.php"
+          put "source/$second" -o "$REMOTE_WP_ROOT/$second.$stamp.incoming.php"
+          get "$REMOTE_WP_ROOT/$first.$stamp.incoming.php" -o "$temp/first.staged"
+          get "$REMOTE_WP_ROOT/$second.$stamp.incoming.php" -o "$temp/second.staged"
+          bye
+          LFTP
+            cmp "source/$first" "$temp/first.staged"
+            cmp "source/$second" "$temp/second.staged"
+            if lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          set net:timeout 20
+          set net:max-retries 2
+          mv "$REMOTE_WP_ROOT/$first.$stamp.incoming.php" "$REMOTE_WP_ROOT/$first"
+          mv "$REMOTE_WP_ROOT/$second.$stamp.incoming.php" "$REMOTE_WP_ROOT/$second"
+          get "$REMOTE_WP_ROOT/$first" -o "$temp/first.after"
+          get "$REMOTE_WP_ROOT/$second" -o "$temp/second.after"
+          bye
+          LFTP
+            then
+              if cmp "source/$first" "$temp/first.after" && cmp "source/$second" "$temp/second.after"; then
+                echo "ESC_BEAR_VARIANT_WORDPRESS=PASS"
+                exit 0
+              fi
+            fi
+            lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set ftp:ssl-force yes
+          set ssl:verify-certificate yes
+          set net:timeout 20
+          set net:max-retries 2
+          put "$temp/first.before" -o "$REMOTE_WP_ROOT/$first.$stamp.rollback.php"
+          put "$temp/second.before" -o "$REMOTE_WP_ROOT/$second.$stamp.rollback.php"
+          mv "$REMOTE_WP_ROOT/$second.$stamp.rollback.php" "$REMOTE_WP_ROOT/$second"
+          mv "$REMOTE_WP_ROOT/$first.$stamp.rollback.php" "$REMOTE_WP_ROOT/$first"
+          get "$REMOTE_WP_ROOT/$first" -o "$temp/first.restored"
+          get "$REMOTE_WP_ROOT/$second" -o "$temp/second.restored"
+          bye
+          LFTP
+            cmp "$temp/first.before" "$temp/first.restored"
+            cmp "$temp/second.before" "$temp/second.restored"
+            echo "ESC_BEAR_VARIANT_WORDPRESS_ROLLBACK=PASS"
+            exit 1
+          fi
+
+          lftp "$ftp_url" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 20
+          set net:reconnect-interval-base 3
+          set ssl:verify-certificate no
+
+          # DirectAdmin FTP may return 550 when mkdir targets already exist.
+          # Ignore only directory creation status; every upload/readback below
+          # immediately restores fail-exit and therefore remains fail-closed.
+          set cmd:fail-exit no
+          mkdir -p "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/menus"
+          mkdir -p "$REMOTE_WP_ROOT/wp-content/themes/vibe-code-theme/inc"
+          set cmd:fail-exit yes
+
+          # Install private action handler before enabling it in signed unzip-v2.
+          put "source/esc-mini-activate.php" -o "$REMOTE_WP_ROOT/esc-mini-activate.php"
+          put "source/unzip-v2.php" -o "$REMOTE_WP_ROOT/unzip-v2.php"
+          put "source/wp-content/mu-plugins/esc-mini-build.php" -o "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-mini-build.php"
+          put "source/wp-content/plugins/github-trigger/vcs-mini-events.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-mini-events.php"
+          put "source/wp-content/plugins/github-trigger/vcs-hook.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-hook.php"
+          put "source/wp-content/plugins/github-trigger/vcs-build-trigger.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-build-trigger.php"
+          put "source/wp-content/plugins/github-trigger/vcs-build-trigger.js" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-build-trigger.js"
+          put "source/wp-content/plugins/github-trigger/pages/endpoint.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/pages/endpoint.php"
+          put "source/wp-content/plugins/github-trigger/redirects/endpoint.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/redirects/endpoint.php"
+          put "source/wp-content/plugins/github-trigger/menus/endpoint.php" -o "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/menus/endpoint.php"
+          put "source/wp-content/mu-plugins/disable-plugins-for-api.php" -o "$REMOTE_WP_ROOT/wp-content/mu-plugins/disable-plugins-for-api.php"
+          put "source/wp-content/themes/vibe-code-theme/functions.php" -o "$REMOTE_WP_ROOT/wp-content/themes/vibe-code-theme/functions.php"
+          put "source/wp-content/themes/vibe-code-theme/inc/context-module-loader.php" -o "$REMOTE_WP_ROOT/wp-content/themes/vibe-code-theme/inc/context-module-loader.php"
+          put "source/wp-content/mu-plugins/esc-github-trigger-config.php" -o "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-github-trigger-config.php"
+          put "source/wp-content/mu-plugins/esc-buildhub-direct.php" -o "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-buildhub-direct.php"
+
+          get "$REMOTE_WP_ROOT/esc-mini-activate.php" -o /tmp/esc-mini-activate.remote.php
+          get "$REMOTE_WP_ROOT/unzip-v2.php" -o /tmp/unzip-v2.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-mini-build.php" -o /tmp/esc-mini-build.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-mini-events.php" -o /tmp/vcs-mini-events.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-hook.php" -o /tmp/vcs-hook.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-build-trigger.php" -o /tmp/vcs-build-trigger.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/vcs-build-trigger.js" -o /tmp/vcs-build-trigger.remote.js
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/pages/endpoint.php" -o /tmp/pages-endpoint.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/redirects/endpoint.php" -o /tmp/redirects-endpoint.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/plugins/github-trigger/menus/endpoint.php" -o /tmp/menus-endpoint.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/mu-plugins/disable-plugins-for-api.php" -o /tmp/disable-plugins-for-api.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/themes/vibe-code-theme/functions.php" -o /tmp/theme-functions.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/themes/vibe-code-theme/inc/context-module-loader.php" -o /tmp/context-module-loader.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-github-trigger-config.php" -o /tmp/esc-github-trigger-config.remote.php
+          get "$REMOTE_WP_ROOT/wp-content/mu-plugins/esc-buildhub-direct.php" -o /tmp/esc-buildhub-direct.remote.php
+          bye
+          LFTP
+
+          cmp source/esc-mini-activate.php /tmp/esc-mini-activate.remote.php
+          cmp source/unzip-v2.php /tmp/unzip-v2.remote.php
+          cmp source/wp-content/mu-plugins/esc-mini-build.php /tmp/esc-mini-build.remote.php
+          cmp source/wp-content/plugins/github-trigger/vcs-mini-events.php /tmp/vcs-mini-events.remote.php
+          cmp source/wp-content/plugins/github-trigger/vcs-hook.php /tmp/vcs-hook.remote.php
+          cmp source/wp-content/plugins/github-trigger/vcs-build-trigger.php /tmp/vcs-build-trigger.remote.php
+          cmp source/wp-content/plugins/github-trigger/vcs-build-trigger.js /tmp/vcs-build-trigger.remote.js
+          cmp source/wp-content/plugins/github-trigger/pages/endpoint.php /tmp/pages-endpoint.remote.php
+          cmp source/wp-content/plugins/github-trigger/redirects/endpoint.php /tmp/redirects-endpoint.remote.php
+          cmp source/wp-content/plugins/github-trigger/menus/endpoint.php /tmp/menus-endpoint.remote.php
+          cmp source/wp-content/mu-plugins/disable-plugins-for-api.php /tmp/disable-plugins-for-api.remote.php
+          cmp source/wp-content/themes/vibe-code-theme/functions.php /tmp/theme-functions.remote.php
+          cmp source/wp-content/themes/vibe-code-theme/inc/context-module-loader.php /tmp/context-module-loader.remote.php
+          cmp source/wp-content/mu-plugins/esc-github-trigger-config.php /tmp/esc-github-trigger-config.remote.php
+          cmp source/wp-content/mu-plugins/esc-buildhub-direct.php /tmp/esc-buildhub-direct.remote.php
+          echo "ESC GitHub trigger runtime deployed and byte-verified."
+
+      - name: Verify deployed admin toast JavaScript over HTTPS
+        if: steps.request.outputs.scope == 'mini-admin-toast'
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$(mktemp)"
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 12 \
+            "https://admin.esc.vn/wp-content/mu-plugins/esc-mini-admin-toast/esc-mini-admin-toast.js?deploy=${GITHUB_RUN_ID}" -o "$f"
+          cmp source/wp-content/mu-plugins/esc-mini-admin-toast/esc-mini-admin-toast.js "$f"
+          echo "ESC_MINI_ADMIN_TOAST_HTTPS=PASS"
+
+      - name: Report deployment result (without pushing from stale runner checkout)
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          EXPECTED_SHA: ${{ steps.request.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo '### WordPress Build Hub plugin deployment'
+            echo "Status: $JOB_STATUS"
+            echo "PHP source: ngocnhanvo/escvn-php@master ${EXPECTED_SHA:-unknown}"
+            echo "Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo 'FTP verification: refer to the dedicated upload/readback step.'
+          } >> "$GITHUB_STEP_SUMMARY"

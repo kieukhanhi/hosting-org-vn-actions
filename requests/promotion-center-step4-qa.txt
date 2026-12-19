@@ -1,0 +1,2 @@
+source=ngocnhanvo/escvn-astro@master
+component=src/astro/tablepress/Khuyenmai_00.astro

@@ -1,0 +1,43 @@
+name: ESC Agent RAG Index Now QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - requests/esc-agent-rag-index-qa.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-rag-index-initial-bootstrap
+  cancel-in-progress: false
+jobs:
+  verify-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout ESC Actions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate QA script
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/esc-rag-index-qa.py
+      - name: Trigger existing WP-Cron RAG batches and verify real published index
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          python3 scripts/esc-rag-index-qa.py
+      - name: Verify ad.vn reference article and indexed fee row (read-only)
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          python3 scripts/esc-rag-ad-vn-evidence.py

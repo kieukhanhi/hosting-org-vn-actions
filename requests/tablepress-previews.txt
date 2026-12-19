@@ -1,0 +1,6 @@
+mode: single
+shortcodes: home_06
+force: false
+page_url: https://esc.vn/
+source_sha: 51c4494827bd3194a8b67fc0b9816cb73b2ce148
+reason: Retry WebNext home_06 preview after mapping WordPress ACF home page to public root

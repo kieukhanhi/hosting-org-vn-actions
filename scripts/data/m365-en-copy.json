@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "source_page_id": 47066,
+  "target_page_id": 47068,
+  "source_table_id": "microsoft365_00",
+  "target_table_id": "microsoft365_00_en",
+  "source_subtitle": "Tìm gói Microsoft 365 phù hợp nhất cho doanh nghiệp của bạn",
+  "subtitle": "Find the right Microsoft 365 plan for your business",
+  "products": [
+    {
+      "source_id": 1005,
+      "source_slug": "microsoft-365-business-basic",
+      "slug": "microsoft-365-business-basic-en",
+      "title": "Microsoft 365 Business Basic",
+      "excerpt": "<p>Web and mobile versions of Word, Excel, PowerPoint, and Outlook only</p>\n<p>Chat, calls, and meetings with up to 300 participants</p>\n<p>1 TB of cloud storage per user</p>\n<p>Business-class email</p>\n<p>Customer appointment management</p>\n<p>Standard security</p>\n<p>Phone and web support at any time</p>\n",
+      "features": [
+        "Web and mobile versions of Word, Excel, PowerPoint, and Outlook only",
+        "Chat, calls, and meetings with up to 300 participants",
+        "1 TB of cloud storage per user",
+        "Business-class email",
+        "Customer appointment management",
+        "Standard security",
+        "Phone and web support at any time"
+      ],
+      "price": "1069000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "source_id": 1006,
+      "source_slug": "microsoft-365-business-standard",
+      "slug": "microsoft-365-business-standard-en",
+      "title": "Microsoft 365 Business Standard",
+      "excerpt": "<p>Desktop versions of Word, Excel, PowerPoint, and Outlook</p>\n<p>Chat, calls, and meetings with up to 300 participants</p>\n<p>1 TB of cloud storage per user</p>\n<p>Business-class email</p>\n<p>Customer appointment management</p>\n<p>Standard security</p>\n<p>Phone and web support at any time</p>\n<p>Easily host webinars</p>\n<p>Attendee registration and reporting tools</p>\n<p>Tools for creating personalized documents and professional layouts</p>\n",
+      "features": [
+        "Desktop versions of Word, Excel, PowerPoint, and Outlook",
+        "Chat, calls, and meetings with up to 300 participants",
+        "1 TB of cloud storage per user",
+        "Business-class email",
+        "Customer appointment management",
+        "Standard security",
+        "Phone and web support at any time",
+        "Easily host webinars",
+        "Attendee registration and reporting tools",
+        "Tools for creating personalized documents and professional layouts"
+      ],
+      "price": "3299000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "source_id": 1007,
+      "source_slug": "microsoft-365-business-premium",
+      "slug": "microsoft-365-business-premium-en",
+      "title": "Microsoft 365 Business Premium",
+      "excerpt": "<p>Desktop versions of Word, Excel, PowerPoint, and Outlook</p>\n<p>Chat, calls, and meetings with up to 300 participants</p>\n<p>1 TB of cloud storage per user</p>\n<p>Business-class email</p>\n<p>Customer appointment management</p>\n<p>Advanced security</p>\n<p>Phone and web support at any time</p>\n<p>Easily host webinars</p>\n<p>Attendee registration and reporting tools</p>\n<p>Tools for creating personalized documents and professional layouts</p>\n<p>Data access and control</p>\n<p>Protection against cyberthreats</p>\n",
+      "features": [
+        "Desktop versions of Word, Excel, PowerPoint, and Outlook",
+        "Chat, calls, and meetings with up to 300 participants",
+        "1 TB of cloud storage per user",
+        "Business-class email",
+        "Customer appointment management",
+        "Advanced security",
+        "Phone and web support at any time",
+        "Easily host webinars",
+        "Attendee registration and reporting tools",
+        "Tools for creating personalized documents and professional layouts",
+        "Data access and control",
+        "Protection against cyberthreats"
+      ],
+      "price": "7170000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    },
+    {
+      "source_id": 1008,
+      "source_slug": "ung-dung-microsoft-365-danh-cho-doanh-nghiep",
+      "slug": "microsoft-365-apps-for-business-en",
+      "title": "Microsoft 365 Apps for business",
+      "excerpt": "<p>Desktop versions of Word, Excel, PowerPoint, and Outlook</p>\n<p>1 TB of cloud storage per user</p>\n<p>Standard security</p>\n<p>Phone and web support at any time</p>\n",
+      "features": [
+        "Desktop versions of Word, Excel, PowerPoint, and Outlook",
+        "1 TB of cloud storage per user",
+        "Standard security",
+        "Phone and web support at any time"
+      ],
+      "price": "2400000",
+      "featured_media": 1028,
+      "image": "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png"
+    }
+  ],
+  "images": [
+    "/wp-content/uploads/2026/06/Microsoft-Office-365-Logo.png",
+    "/wp-content/uploads/2026/08/Microsoft-365-2.png"
+  ]
+}

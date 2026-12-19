@@ -1,0 +1,677 @@
+{
+  "schema_version": 1,
+  "source_page": {
+    "id": 248,
+    "expected_sha256": "9c53888bdd0ccb4da540b9e2a996bdfe551bdc37f0c6903957e8556608905282"
+  },
+  "target_page": {
+    "id": 257,
+    "expected_sha256": "a2baa9370412a9931967e94b51777cdf67e84fc320e6e87bbfb3b4cfe77a6325",
+    "content": "<div id=\"esc-trang-chu\" class=\"\" style=\"width: 100%;\"><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_00_en\"><img id=\"tablepress-img-home_00_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 1466px; max-width: 100%; height: 586px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/07/home_00_kinhdoanhonline.png\" alt=\"Preview of home_00_en\" data-table-id=\"home_00_en\" /><span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_00_en /]</span></div><section class=\"esc-home-en-domain-launch\" aria-labelledby=\"esc-home-en-domain-launch-title\">\n  <style>\n    .esc-home-en-domain-launch,\n    .esc-home-en-domain-launch * { box-sizing: border-box; }\n    .esc-home-en-domain-launch { max-width: 1280px; margin: 24px auto; padding: 0 16px; }\n    .esc-home-en-domain-launch .esc-domain-launch-link { display: grid; grid-template-columns: minmax(280px, 1.35fr) minmax(0, 2.65fr); align-items: center; gap: 20px; padding: 22px 24px; overflow: hidden; border: 1px solid #b4dfee; border-radius: 18px; background: linear-gradient(120deg, #e4f7ff 0%, #c7edfb 52%, #a9e2f8 100%); color: #073e88; text-decoration: none; box-shadow: 0 8px 24px rgb(20 93 137 / 10%); }\n    .esc-home-en-domain-launch .esc-domain-launch-link:focus-visible { outline: 3px solid #073e88; outline-offset: 4px; }\n    .esc-home-en-domain-launch .esc-domain-launch-intro { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 14px; }\n    .esc-home-en-domain-launch .esc-domain-launch-logo { display: block; width: 80px; max-width: 100%; height: auto; }\n    .esc-home-en-domain-launch .esc-domain-launch-copy { min-width: 0; padding-left: 14px; border-left: 3px solid #52bce8; }\n    .esc-home-en-domain-launch .esc-domain-launch-title { display: block; margin: 0; font-size: clamp(19px, 1.9vw, 26px); font-weight: 800; line-height: 1.2; letter-spacing: -0.02em; }\n    .esc-home-en-domain-launch .esc-domain-launch-date { margin: 8px 0 12px; font-size: 13px; font-weight: 700; line-height: 1.5; }\n    .esc-home-en-domain-launch .esc-domain-launch-date time { color: #b4151d; white-space: nowrap; }\n    .esc-home-en-domain-launch .esc-domain-launch-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 7px 16px; border-radius: 999px; background: #cf1420; color: #fff; font-size: 14px; font-weight: 800; line-height: 1.35; }\n    .esc-home-en-domain-launch .esc-domain-launch-cta svg { flex: none; width: 18px; height: 18px; }\n    .esc-home-en-domain-launch .esc-domain-launch-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 12px; }\n    .esc-home-en-domain-launch .esc-domain-launch-tile { display: flex; min-width: 0; min-height: 154px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 10px; border: 2px solid; border-radius: 18px; color: #fff; text-align: center; box-shadow: inset 0 1px 4px rgb(255 255 255 / 40%), 0 4px 10px rgb(0 58 110 / 13%); }\n    .esc-home-en-domain-launch .esc-domain-launch-on { border-color: #72ecff; background: linear-gradient(145deg, #0869e4, #0544a8); }\n    .esc-home-en-domain-launch .esc-domain-launch-ad { border-color: #ffe56c; background: linear-gradient(145deg, #b96a00, #a43e00); }\n    .esc-home-en-domain-launch .esc-domain-launch-ap { border-color: #8dffc3; background: linear-gradient(145deg, #00883c, #00692b); }\n    .esc-home-en-domain-launch .esc-domain-launch-icon { display: block; flex: none; width: 32px; height: 32px; }\n    .esc-home-en-domain-launch .esc-domain-launch-extension { display: block; white-space: nowrap; font-size: clamp(22px, 2.55vw, 34px); font-weight: 900; line-height: 1.1; letter-spacing: -0.025em; }\n    .esc-home-en-domain-launch .esc-domain-launch-tagline { display: block; max-width: 17em; font-size: 13px; font-weight: 700; line-height: 1.4; }\n    @media (max-width: 1000px) {\n      .esc-home-en-domain-launch .esc-domain-launch-link { grid-template-columns: minmax(0, 1fr); gap: 18px; }\n      .esc-home-en-domain-launch .esc-domain-launch-intro { grid-template-columns: 88px minmax(0, 1fr); }\n      .esc-home-en-domain-launch .esc-domain-launch-logo { width: 88px; }\n      .esc-home-en-domain-launch .esc-domain-launch-title { font-size: 25px; }\n      .esc-home-en-domain-launch .esc-domain-launch-date { margin: 6px 0 10px; }\n      .esc-home-en-domain-launch .esc-domain-launch-tile { min-height: 138px; }\n      .esc-home-en-domain-launch .esc-domain-launch-extension { font-size: 30px; }\n    }\n    @media (max-width: 600px) {\n      .esc-home-en-domain-launch .esc-domain-launch-link { gap: 16px; padding: 18px; border-radius: 16px; }\n      .esc-home-en-domain-launch .esc-domain-launch-intro { grid-template-columns: 62px minmax(0, 1fr); gap: 12px; }\n      .esc-home-en-domain-launch .esc-domain-launch-logo { width: 62px; }\n      .esc-home-en-domain-launch .esc-domain-launch-copy { padding-left: 12px; }\n      .esc-home-en-domain-launch .esc-domain-launch-title { font-size: 21px; }\n      .esc-home-en-domain-launch .esc-domain-launch-date { font-size: 12px; }\n      .esc-home-en-domain-launch .esc-domain-launch-tiles { grid-template-columns: minmax(0, 1fr); gap: 10px; }\n      .esc-home-en-domain-launch .esc-domain-launch-tile { display: grid; grid-template-columns: 28px 84px minmax(0, 1fr); align-items: center; justify-content: normal; gap: 10px; min-height: 76px; padding: 12px; border-radius: 13px; text-align: left; }\n      .esc-home-en-domain-launch .esc-domain-launch-icon { width: 28px; height: 28px; }\n      .esc-home-en-domain-launch .esc-domain-launch-extension { font-size: 24px; }\n      .esc-home-en-domain-launch .esc-domain-launch-tagline { max-width: none; font-size: 12px; }\n    }\n    @media (max-width: 359px) {\n      .esc-home-en-domain-launch .esc-domain-launch-link { padding: 14px; }\n      .esc-home-en-domain-launch .esc-domain-launch-tile { grid-template-columns: 24px 78px minmax(0, 1fr); gap: 8px; padding: 10px; }\n      .esc-home-en-domain-launch .esc-domain-launch-icon { width: 24px; height: 24px; }\n      .esc-home-en-domain-launch .esc-domain-launch-extension { font-size: 22px; }\n    }\n  </style>\n  <a class=\"esc-domain-launch-link\" href=\"https://member.esc.vn/domain/domainsearch.php\" aria-label=\"Register .ON.VN, .AD.VN or .AP.VN with ESC\">\n    <div class=\"esc-domain-launch-intro\">\n      <img class=\"esc-domain-launch-logo\" src=\"/logo-first/esc.gif\" alt=\"ESC\" width=\"88\" height=\"40\" loading=\"lazy\" decoding=\"async\" />\n      <div class=\"esc-domain-launch-copy\">\n        <strong class=\"esc-domain-launch-title\" id=\"esc-home-en-domain-launch-title\">Three new domain extensions</strong>\n        <p class=\"esc-domain-launch-date\">Available from <time datetime=\"2026-11-23\">23 November 2026</time></p>\n        <span class=\"esc-domain-launch-cta\">Register now <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h14m-6-6 6 6-6 6\" /></svg></span>\n      </div>\n    </div>\n    <div class=\"esc-domain-launch-tiles\">\n      <div class=\"esc-domain-launch-tile esc-domain-launch-on\">\n        <svg class=\"esc-domain-launch-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"m10 13 4-4m-6 6-1.5 1.5a4 4 0 0 1-5.7-5.7L6 5.6a4 4 0 0 1 5.7 0M16 9l1.5-1.5a4 4 0 0 1 5.7 5.7L18 18.4a4 4 0 0 1-5.7 0\" transform=\"translate(0 0) scale(.92)\" /></svg>\n        <strong class=\"esc-domain-launch-extension\">.ON.VN</strong>\n        <span class=\"esc-domain-launch-tagline\">Get connected online</span>\n      </div>\n      <div class=\"esc-domain-launch-tile esc-domain-launch-ad\">\n        <svg class=\"esc-domain-launch-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 9h4l11-5v16L7 15H3V9Zm4 6 1 6h4l-2-5M21 9v6\" /></svg>\n        <strong class=\"esc-domain-launch-extension\">.AD.VN</strong>\n        <span class=\"esc-domain-launch-tagline\">Make your media mark</span>\n      </div>\n      <div class=\"esc-domain-launch-tile esc-domain-launch-ap\">\n        <svg class=\"esc-domain-launch-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" rx=\"2\" /><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\" /><path d=\"M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4\" /></svg>\n        <strong class=\"esc-domain-launch-extension\">.AP.VN</strong>\n        <span class=\"esc-domain-launch-tagline\">Start your tech journey</span>\n      </div>\n    </div>\n  </a>\n</section><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_01_en\"><br /><br /><br /><img id=\"tablepress-img-home_01_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 1464px; max-width: 100%; height: 693px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/07/home_01_dichvugiatotnhat.png\" alt=\"Preview of home_01_en\" data-table-id=\"home_01_en\" /> <span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_01_en /]</span></div><div class=\"tablepress-preview-wrap mceNonEditable\" style=\"position: relative; display: block; width: 100%; max-width: 100%; margin-top: 10px; overflow: hidden; background: #f6f7f7; aspect-ratio: 1920/687;\" data-table-id=\"home_06_en\"><img id=\"tablepress-img-home_06_en\" class=\"tablepress-attached-image mceNonEditable\" style=\"display: block; width: 100%; max-width: 100%; height: 100%; object-fit: contain;\" src=\"/wp-json/api/image/tablepress?id=home_06_en\" alt=\"Preview of home_06_en\" width=\"1920\" height=\"687\" data-table-id=\"home_06_en\" /><span class=\"tablepress-preview-badge\">[table id=home_06_en /]</span></div><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_02_en\"><img id=\"tablepress-img-home_02_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 994px; max-width: 100%; height: 2041px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/08/home_02_tenmienvn.jpg\" alt=\"Preview of home_02_en\" data-table-id=\"home_02_en\" /><span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_02_en /]</span></div><br /><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_03_en\"><img id=\"tablepress-img-home_03_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 1436px; max-width: 100%; height: 632px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/07/home_03_visaochonesc.png\" alt=\"Preview of home_03_en\" data-table-id=\"home_03_en\" /><span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_03_en /]</span></div><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_04_en\"><img id=\"tablepress-img-home_04_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 1423px; max-width: 100%; height: 664px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/07/home_04_thietkewebchuyennghiep.png\" alt=\"Preview of home_04_en\" data-table-id=\"home_04_en\" /><span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_04_en /]</span></div><div class=\"tablepress-preview-wrap\" style=\"position: relative; display: inline-block; margin-top: 10px;\" data-table-id=\"home_05_en\"><img id=\"tablepress-img-home_05_en\" class=\"tablepress-attached-image mceEditable\" style=\"width: 1426px; max-width: 100%; height: 247px; display: block; border-radius: 6px;\" src=\"/wp-content/uploads/2026/07/home_05_doitac.png\" alt=\"Preview of home_05_en\" data-table-id=\"home_05_en\" /><span class=\"tablepress-preview-badge\" style=\"position: absolute; top: 6px; left: 6px; background: #2271b1; color: #fff; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-weight: 600; white-space: nowrap; pointer-events: none; user-select: none;\" contenteditable=\"false\">[table id=home_05_en /]</span></div></div>"
+  },
+  "tables": [
+    {
+      "source_id": "home_00",
+      "target_id": "home_00_en",
+      "expected_source_sha256": "beb406b8c24edc8af7b9d9aa116aa659e6da7443d337017759ffde520dbf1569",
+      "expected_target_sha256": "716e69abd07ddf47d6ba12f23c6bf376e780a1058362f184d1a8a92d27cda186",
+      "name": "Online Business Choose Your Domain Now",
+      "description": "Protect your digital brand today!",
+      "data": [
+        [
+          "title1",
+          "title2",
+          "subtitle",
+          "input",
+          "btn",
+          "image",
+          "shortcode-1",
+          "lucide-icon"
+        ],
+        [
+          "tiêu đề trên",
+          "tiêu đề dưới",
+          "tiêu đề nhỏ",
+          "placeholder",
+          "text",
+          "Hình bên phải",
+          "",
+          ""
+        ],
+        [
+          "Helping Your Business Succeed Online",
+          "",
+          "Choose a domain. Build your brand.",
+          "Enter the domain you want to find...",
+          "Check availability",
+          "",
+          "tool_listdomain_00_en",
+          "Search"
+        ]
+      ]
+    },
+    {
+      "source_id": "home_01",
+      "target_id": "home_01_en",
+      "expected_source_sha256": "3d63c2ecc765fa7d9d78879d14d7e70b0105d111fafd48db14649270d3097d77",
+      "expected_target_sha256": "1a866a1421a2308ad4e2516a286ca134f644a8182f812e2f68b80dab596f8dee",
+      "name": "Best Value Services",
+      "description": "",
+      "data": [
+        [
+          "lucide-icon",
+          "name",
+          "description",
+          "price",
+          "prev_price",
+          "period",
+          "link"
+        ],
+        [
+          "Hình đại diện",
+          "Tên dịch vụ",
+          "Mô tả về dịch vụ",
+          "",
+          "Đoạn text trước giá",
+          "Theo tháng/năm",
+          ""
+        ],
+        [
+          "Cloud",
+          "Google Workspace",
+          "Google's complete suite of online collaboration tools.",
+          "105000",
+          "Starting from",
+          "month",
+          "/google-workspace-en"
+        ],
+        [
+          "LayoutGrid",
+          "Microsoft 365",
+          "Smart office solutions from Microsoft.",
+          "89000",
+          "Starting from",
+          "month",
+          "/microsoft-365-en"
+        ],
+        [
+          "Server",
+          "eCloudVPS",
+          "High-performance, isolated virtual private servers.",
+          "180000",
+          "Starting from",
+          "month",
+          "/ecloud-vps-en"
+        ],
+        [
+          "Lock",
+          "SSL Security",
+          "SSL certificates to secure your website.",
+          "219000",
+          "Starting from",
+          "year",
+          "/ssl-overview"
+        ],
+        [
+          "Settings",
+          "Managed Cloud",
+          "Complete server management services.",
+          "190000",
+          "Starting from",
+          "month",
+          "/server-management-services"
+        ],
+        [
+          "Cloud",
+          "eCloud Hosting",
+          "High-speed website hosting.",
+          "60000",
+          "Starting from",
+          "month",
+          "/ecloud-hosting-en"
+        ],
+        [
+          "Code",
+          "WP Hosting",
+          "Hosting optimized for WordPress.",
+          "75000",
+          "Starting from",
+          "month",
+          "/wordpress-hosting-en"
+        ],
+        [
+          "Mail",
+          "Professional Email",
+          "Independent business email.",
+          "29000",
+          "Starting from",
+          "month",
+          "/email-doanh-nghiep-en"
+        ],
+        [
+          "AtSign",
+          "Hybrid Email",
+          "Cost-effective hybrid email solutions.",
+          "500000",
+          "Just",
+          "",
+          "/hybrid-email-en"
+        ],
+        [
+          "Database",
+          "Email Server",
+          "Dedicated email servers.",
+          "899000",
+          "Starting from",
+          "month",
+          "/dedicated-email-server"
+        ],
+        [
+          "Shield",
+          "Kaspersky",
+          "Antivirus software.",
+          "240000",
+          "Starting from",
+          "year",
+          "/kaspersky"
+        ],
+        [
+          "LayoutGrid",
+          "Microsoft Licenses",
+          "Licenses for Microsoft products.",
+          "1340000",
+          "Starting from",
+          "",
+          "/microsoft-licenses"
+        ]
+      ]
+    },
+    {
+      "source_id": "home_02",
+      "target_id": "home_02_en",
+      "expected_source_sha256": "84b3fbaeaacb805e3a984d524a56fc49c8aaf5008aa1c96595e851356244d243",
+      "expected_target_sha256": "62ef81e00c66ffa0b54fec15efd51226b6eaf7577335329a0f0acbaf06121c8e",
+      "name": "Vietnam National Domain .VN",
+      "description": "",
+      "data": [
+        [
+          "key",
+          "label",
+          "lucide-icon",
+          "tags",
+          "description",
+          "price",
+          "period",
+          "list",
+          "button",
+          "button_link",
+          "image"
+        ],
+        [
+          "Khóa",
+          "Tiêu đề",
+          "Hình đại diện",
+          "",
+          "Mô tả thêm",
+          "Giá theo kì",
+          "Tháng/năm",
+          "Danh sách tính năng",
+          "Nút bấm",
+          "Link chuyển tiếp",
+          "Hình đại diện"
+        ],
+        [
+          "section_01",
+          "Vietnam's National Domain .VN",
+          "",
+          "",
+          "ESC is an official .VN domain registrar accredited by VNNIC, providing secure, trusted domain solutions for Vietnamese businesses.",
+          "",
+          "",
+          "Free DNS & DNSSEC\r\nPrivacy Protection\r\n24/7 online management\r\nExpert technical support",
+          "Search .VN domains",
+          "/domain-registration",
+          "<img src=\"/wp-content/uploads/2026/06/ten-mien-quoc-gia-vietnam.jpeg\" alt=\"ten-mien-quoc-gia-vietnam\" width=\"1024\" height=\"804\" class=\"aligncenter size-full wp-image-670\" />"
+        ],
+        [
+          "section_02",
+          "eCloud Hosting",
+          "Cloud",
+          "",
+          "Enterprise Cloud SSD hosting with strong security and outstanding speed. Optimized for all website platforms, with 99.9% uptime.",
+          "60000",
+          "month",
+          "",
+          "View details",
+          "/ecloud-hosting-en",
+          "<img src=\"/wp-content/uploads/2026/06/hosting-chat-luong-cao.jpeg\" alt=\"hosting-chat-luong-cao\" width=\"1024\" height=\"804\" class=\"aligncenter size-full wp-image-671\" />"
+        ],
+        [
+          "section_03",
+          "Professional Email",
+          "Mail",
+          "",
+          "Independent, secure and professional business email. Strengthen your brand's credibility with email addresses on your own domain.",
+          "50000",
+          "month",
+          "",
+          "View details",
+          "/esc-email-overview",
+          "<img src=\"/wp-content/uploads/2026/06/email-bao-mat.jpeg\" alt=\"email-bao-mat\" width=\"1024\" height=\"804\" class=\"aligncenter size-full wp-image-672\" />"
+        ],
+        [
+          "section_04",
+          "eCloudVPS",
+          "Server",
+          "",
+          "Powerful performance with isolated KVM virtualized resources. Full administrative control and flexible scaling as your business grows.",
+          "180000",
+          "month",
+          "",
+          "View details",
+          "/ecloud-vps-en",
+          "<img src=\"/wp-content/uploads/2026/06/vps-ket-noi-toan-cau.jpeg\" alt=\"eCloud Hosting tốc độ cao Việt Nam\" width=\"1024\" height=\"768\" class=\"aligncenter size-full wp-image-673\" />"
+        ],
+        [
+          "section_05",
+          "SSL Security",
+          "Lock",
+          "",
+          "SSL/TLS certificates encrypt your data for maximum security. Build trust and improve your website's SEO rankings.",
+          "219000",
+          "year",
+          "",
+          "View details",
+          "/sectigo-en",
+          "<img src=\"/wp-content/uploads/2026/06/ssl-bao-ve-website.jpeg\" alt=\"ssl-bao-ve-website\" width=\"1024\" height=\"790\" class=\"aligncenter size-full wp-image-674\" />"
+        ]
+      ]
+    },
+    {
+      "source_id": "home_03",
+      "target_id": "home_03_en",
+      "expected_source_sha256": "97c6106941109efd76376cd9ef17db5bff1330975c056f773797019afb1c4687",
+      "expected_target_sha256": "ec589063723a880a2fc2928770caf8eb609239a70ac22c7058d2bbce7b5afc9f",
+      "name": "Why Choose ESC?",
+      "description": "",
+      "data": [
+        [
+          "lucide-icon",
+          "label",
+          "description"
+        ],
+        [
+          "Ảnh",
+          "Tiêu đề",
+          "Mô tả"
+        ],
+        [
+          "ShieldCheck",
+          "Trusted Registrar",
+          "An official .VN domain registrar licensed by the Vietnam Internet Network Information Center (VNNIC)."
+        ],
+        [
+          "Award",
+          "Expertise",
+          "A team with 22 years of experience in domain operations, regulations and management technology."
+        ],
+        [
+          "LayoutGrid",
+          "A Full Range of Services",
+          "From domain registration, hosting and business email to website security and cloud solutions."
+        ],
+        [
+          "Heart",
+          "Dedicated Service",
+          "Attentive customer service, with a commitment to a 100% refund if you are not satisfied with the service."
+        ],
+        [
+          "Cpu",
+          "Advanced Technology",
+          "AI technology and optimized monitoring systems to ensure 99.9% uptime and maximum security."
+        ],
+        [
+          "Headset",
+          "24/7 Support",
+          "Our specialists are ready to help through multiple channels, anytime and anywhere."
+        ]
+      ]
+    },
+    {
+      "source_id": "home_04",
+      "target_id": "home_04_en",
+      "expected_source_sha256": "a80457eca88520a0304febb4a067704c211c3a311182620bc5486367597c54cb",
+      "expected_target_sha256": "9420c57b13ba566c0ccd5231abdb5f1e25b313c5acfd4f97591553ef5941aa32",
+      "name": "Professional Website Design",
+      "description": "Complete solutions to build a professional online presence for your business.",
+      "data": [
+        [
+          "label",
+          "image",
+          "lucide-icon",
+          "list"
+        ],
+        [
+          "Tiêu đề",
+          "Hình ảnh",
+          "biểu tượng",
+          "Danh sách"
+        ],
+        [
+          "Engaging Design",
+          "<img src=\"/wp-content/uploads/2026/06/website-chuyen-nghiep.png\" alt=\"website-chuyen-nghiep\" width=\"1254\" height=\"1254\" class=\"aligncenter size-full wp-image-678\" />",
+          "Palette",
+          "Modern UI/UX design\nCompatible with all devices\nConsistent with your brand identity"
+        ],
+        [
+          "SEO-Friendly",
+          "",
+          "Search",
+          "Optimized HTML structure\nFast page loading\nGoogle-friendly design"
+        ],
+        [
+          "Effective Interaction",
+          "",
+          "MousePointerClick",
+          "Integrated live chat\nOptimized contact forms\nClear calls to action"
+        ],
+        [
+          "Integrated Features",
+          "",
+          "Puzzle",
+          "Easy CMS management\nFlexible feature expansion\nAPI connections to other systems"
+        ]
+      ]
+    },
+    {
+      "source_id": "home_05",
+      "target_id": "home_05_en",
+      "expected_source_sha256": "c341162b39be1bb7147c479d542768ea6aee080ef66c57fff1fc0c01f6472b0a",
+      "expected_target_sha256": "fb45e7ef165e52c9616e998a1884064ea8cfbe3a063ba641fe12456304038211",
+      "name": "Partners",
+      "description": "",
+      "data": [
+        [
+          "label",
+          "image"
+        ],
+        [
+          "Tên đối tác",
+          "ảnh đại diện"
+        ],
+        [
+          "Viettel",
+          "<img src=\"/wp-content/uploads/2026/06/viettel.png\" alt=\"viettel\" width=\"1280\" height=\"888\" class=\"aligncenter size-full wp-image-709\" />"
+        ],
+        [
+          "Ánh sáng và cuộc sống",
+          "<img src=\"/wp-content/uploads/2026/06/ascs.png\" alt=\"ánh sáng và cuộc sống\" width=\"234\" height=\"100\" class=\"aligncenter size-full wp-image-710\" />"
+        ],
+        [
+          "Microsoft",
+          "<img src=\"/wp-content/uploads/2026/06/microsoft.png\" alt=\"microsoft\" width=\"600\" height=\"274\" class=\"aligncenter size-full wp-image-711\" />"
+        ],
+        [
+          "VNNIC",
+          "<img src=\"/wp-content/uploads/2026/06/vnnic.png\" alt=\"vnnic\" width=\"234\" height=\"100\" class=\"aligncenter size-full wp-image-712\" />"
+        ],
+        [
+          "QTSC",
+          "<img src=\"/wp-content/uploads/2026/11/logo-QTSC.jpg\" alt=\"vnnic\" width=\"234\" height=\"100\" class=\"aligncenter size-full wp-image-712\" />"
+        ]
+      ]
+    },
+    {
+      "source_id": "home_06",
+      "target_id": "home_06_en",
+      "expected_source_sha256": "9e6f7c79d0a5e4cd38075648ce877b896c164a7c34aa43d1b3862806fefcaa9b",
+      "expected_target_sha256": null,
+      "name": "Home — ESC WebNext Spotlight",
+      "description": "WebNext homepage content. Edit values without changing the keys.",
+      "data": [
+        [
+          "key",
+          "value",
+          "order"
+        ],
+        [
+          "Mã nội dung",
+          "Nội dung",
+          "Thứ tự"
+        ],
+        [
+          "badge",
+          "ESC WebNext — Next-Generation Websites",
+          "1"
+        ],
+        [
+          "title",
+          "Upgrade Your Website with ESC WebNext",
+          "2"
+        ],
+        [
+          "description",
+          "Combine Headless WordPress and Astro for a fast, SEO-friendly website that is easy to manage. Check your current website for free before deciding to upgrade.",
+          "3"
+        ],
+        [
+          "feature_1",
+          "Lighthouse Mobile performance",
+          "4"
+        ],
+        [
+          "feature_2",
+          "Real-world Core Web Vitals (CrUX)",
+          "5"
+        ],
+        [
+          "feature_3",
+          "HTTP security configuration",
+          "6"
+        ],
+        [
+          "primary_text",
+          "Check your website for free",
+          "7"
+        ],
+        [
+          "primary_url",
+          "/thiet-ke-website-headless-wordpress-astro/#webnext-audit",
+          "8"
+        ],
+        [
+          "secondary_text",
+          "Explore ESC WebNext",
+          "9"
+        ],
+        [
+          "secondary_url",
+          "/headless-wordpress-astro-web-design/",
+          "10"
+        ],
+        [
+          "disclaimer",
+          "Only publicly available data is checked. CrUX results appear when sufficient data is available. No penetration testing is performed.",
+          "11"
+        ],
+        [
+          "report_aria_label",
+          "WebNext report sections",
+          "12"
+        ],
+        [
+          "report_eyebrow",
+          "ESC WEBNEXT AUDIT",
+          "13"
+        ],
+        [
+          "report_title",
+          "Free Website Analysis",
+          "14"
+        ],
+        [
+          "report_subtitle",
+          "Three groups of metrics in one report",
+          "15"
+        ],
+        [
+          "report_metric_1_title",
+          "Lighthouse Mobile",
+          "16"
+        ],
+        [
+          "report_metric_1_description",
+          "Performance and page-loading recommendations",
+          "17"
+        ],
+        [
+          "report_metric_2_title",
+          "Core Web Vitals",
+          "18"
+        ],
+        [
+          "report_metric_2_description",
+          "CrUX — when sufficient real-world data is available",
+          "19"
+        ],
+        [
+          "report_metric_3_title",
+          "HTTP Security",
+          "20"
+        ],
+        [
+          "report_metric_3_description",
+          "Checks of publicly visible configuration",
+          "21"
+        ],
+        [
+          "report_download_text",
+          "Download a PDF report after the check",
+          "22"
+        ]
+      ]
+    },
+    {
+      "source_id": "tool_listdomain_00",
+      "target_id": "tool_listdomain_00_en",
+      "expected_source_sha256": "a5a9ceb479de2e15489be1d13567532207d9acbe64fd22a1873a349944f2f2fa",
+      "expected_target_sha256": null,
+      "name": "Featured Domains",
+      "description": "",
+      "data": [
+        [
+          "domain",
+          "key",
+          "price",
+          "subprice",
+          "new"
+        ],
+        [
+          "Tên miền",
+          "khóa",
+          "Giá",
+          "Điều kiện giảm giá",
+          "Mới"
+        ],
+        [
+          ".vn",
+          "ten-mien-vn",
+          "405000",
+          "With a 2-year registration",
+          ""
+        ],
+        [
+          ".com.vn",
+          "ten-mien-com-vn",
+          "350000",
+          "",
+          ""
+        ],
+        [
+          ".com",
+          "com",
+          "279000",
+          "",
+          ""
+        ],
+        [
+          ".io.vn",
+          "ten-mien-io-vn",
+          "0",
+          "",
+          ""
+        ],
+        [
+          ".id.vn",
+          "ten-mien-id-vn",
+          "0",
+          "",
+          ""
+        ],
+        [
+          ".ai.vn",
+          "ten-mien-ai-vn",
+          "350000",
+          "",
+          ""
+        ],
+        [
+          ".edu.vn",
+          "ten-mien-edu-vn",
+          "150000",
+          "",
+          ""
+        ],
+        [
+          ".net",
+          "net",
+          "345000",
+          "",
+          ""
+        ],
+        [
+          ".net.vn",
+          "net-vn",
+          "350000",
+          "",
+          ""
+        ],
+        [
+          ".xyz",
+          "xyz",
+          "94000",
+          "",
+          ""
+        ],
+        [
+          ".biz.vn",
+          "ten-mien-biz-vn",
+          "350000",
+          "",
+          ""
+        ],
+        [
+          ".on.vn",
+          "ten-mien-on-vn",
+          "350000",
+          "",
+          "1"
+        ],
+        [
+          ".ad.vn",
+          "ten-mien-ad-vn",
+          "150000",
+          "",
+          "1"
+        ],
+        [
+          ".ap.vn",
+          "ten-mien-ap-vn",
+          "30000",
+          "",
+          "1"
+        ]
+      ]
+    }
+  ]
+}

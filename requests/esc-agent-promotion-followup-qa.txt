@@ -1,0 +1,2 @@
+source_sha=37b5cb8ed03572fef62c9891d87c84573962a4ac
+retry=live-khuyenmai-table-source

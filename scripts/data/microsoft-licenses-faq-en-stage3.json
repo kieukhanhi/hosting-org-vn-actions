@@ -1,0 +1,39 @@
+{
+  "source_id": "banquyenmicrosoft_00",
+  "target_id": "banquyenmicrosoft_00_en",
+  "title": "FAQ — MICROSOFT LICENSES",
+  "fields": [
+    {
+      "key": "question",
+      "label": "Question"
+    },
+    {
+      "key": "answer",
+      "label": "Answer"
+    }
+  ],
+  "items": [
+    {
+      "question": "1. Can perpetual licenses be reinstalled?",
+      "answer": "Yes. ESD/digital licenses are linked to a Microsoft account or the device hardware. Reinstalling or formatting the computer does not invalidate the license, and it can be reactivated automatically. OEM licenses are tied to the original device and cannot be transferred to another computer."
+    },
+    {
+      "question": "2. Are discounts available for multiple computers?",
+      "answer": "Yes. For orders of five computers or more, ESC.vn can provide a Volume License quotation with better pricing than individual purchases. Contact us for a quote based on the number of licenses required."
+    },
+    {
+      "question": "3. Are Office 2019 and 2021 still supported?",
+      "answer": "Support for Office 2019 and 2021 ended on October 14, 2025. We recommend upgrading to Office 2024 (supported through 2029) to maintain security."
+    },
+    {
+      "question": "4. Can ESC.vn issue VAT invoices?",
+      "answer": "Yes. ESC.vn issues full VAT invoices (0% VAT) for businesses and provides the documentation needed for accounting in accordance with applicable regulations."
+    },
+    {
+      "question": "5. How soon will I receive my license after payment?",
+      "answer": "License keys are emailed within 1–4 business hours after payment is confirmed. ESC.vn can also assist with remote installation if needed."
+    }
+  ],
+  "source_sha256": "809fc60659a41956d7941fb7a167ee015d0f079e3b3fb60a9c106a797e5d52e2",
+  "copy_strategy": "Preserve exact source ESC Table metadata and options at apply-time. Translate title/fields/items only."
+}

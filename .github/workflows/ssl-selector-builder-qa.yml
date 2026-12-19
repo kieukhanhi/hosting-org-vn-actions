@@ -1,0 +1,38 @@
+name: SSL selector Visual Builder QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/ssl-selector-builder-qa.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc-ssl-selector-builder-qa
+  cancel-in-progress: false
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    env:
+      WP_ADMIN_URL: ${{ secrets.WP_ADMIN_URL }}
+      WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+      WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Use preinstalled Chromium
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Verify Visual Builder preview and label field
+        run: |
+          node --check scripts/ssl-selector-builder-qa.mjs
+          node scripts/ssl-selector-builder-qa.mjs save
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssl-selector-builder-evidence
+          path: ssl-selector-builder-evidence/
+          retention-days: 30
+          if-no-files-found: warn

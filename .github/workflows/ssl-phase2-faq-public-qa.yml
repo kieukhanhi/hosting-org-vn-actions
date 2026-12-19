@@ -1,0 +1,22 @@
+name: Verify SSL FAQ production
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-phase2-faq-public-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify four SSL FAQ pages on desktop and mobile
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check scripts/ssl-phase2-faq.mjs
+          node scripts/ssl-phase2-faq.mjs qa

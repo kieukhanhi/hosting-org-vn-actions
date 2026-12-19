@@ -1,0 +1,3 @@
+source_sha=2ce8b8104eee601d34b7d0ed1db41ad6c5b1f5fd
+reason=Align WordPress SEO admin text with independent sitemap publishing
+attempt=4

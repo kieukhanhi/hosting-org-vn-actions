@@ -1,0 +1,2 @@
+source_sha=61cccc799baf52f69dfd69b7dc6c3066439bd68c
+purpose=Verify live ESC domain legal question falls back to VNNIC without availability actions

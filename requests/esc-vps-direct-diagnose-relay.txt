@@ -1,0 +1,5 @@
+reason=inspect repeated ESC Christmas signed VPS build failures
+source_sha=4e2854e5ff5ea7ba6284d5bb895449419ebd9000
+failed_wordpress_runs=47751620921,47752024101
+mode=inspect-build
+retry_diagnostic=checkout

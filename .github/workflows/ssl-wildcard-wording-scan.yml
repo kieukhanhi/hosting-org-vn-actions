@@ -1,0 +1,20 @@
+name: Locate SSL wildcard wording
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ssl-wildcard-wording-scan.yml']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Find exact SSL wildcard wording in WordPress without writes
+        run: |
+          node --check scripts/ssl-wildcard-wording-scan.mjs
+          node scripts/ssl-wildcard-wording-scan.mjs

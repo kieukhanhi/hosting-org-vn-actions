@@ -1,0 +1,97 @@
+name: ESC Agentic Browsing production 6-of-6 audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/agentic-browsing-production-audit.yml'
+      - 'requests/agentic-browsing-production-audit.txt'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esc-agentic-browsing-production-audit
+  cancel-in-progress: false
+
+jobs:
+  agentic-audit:
+    name: Lighthouse Agentic Browsing - read only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check live manifests and HTML contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 30 'https://esc.vn/.well-known/ard.json' -o ard.json
+          curl -fsSL --retry 2 --max-time 30 'https://esc.vn/.well-known/ai-catalog.json' -o ai-catalog.json
+          curl -fsSL --retry 2 --max-time 30 'https://esc.vn/' -o homepage.html
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          for (const filename of ['ard.json', 'ai-catalog.json']) {
+            const data=JSON.parse(fs.readFileSync(filename,'utf8'));
+            if(!Array.isArray(data.entries)||!data.entries.length)throw new Error(filename+' invalid or empty');
+            if(!data.entries.every(e=>typeof e.identifier==='string'&&e.identifier.startsWith('urn:air:esc.vn:')))throw new Error(filename+' entry identifiers invalid');
+            console.log('MANIFEST_OK', filename, data.entries.length);
+          }
+          const html=fs.readFileSync('homepage.html','utf8');
+          for (const str of ['toolname="esc_search_domain"','toolname="esc_public_support_chat"','rel="ard"','rel="ai-catalog"']) {
+            if(!html.includes(str))throw new Error('Homepage missing '+str);
+          }
+          console.log('HOMEPAGE_AGENTIC_SOURCE_CONTRACT=PASS');
+          console.log('ORIGIN_TRIAL_META_PRESENT='+html.includes('http-equiv="origin-trial"'));
+          NODE
+      - name: Run Lighthouse 13.5.0 (normal Chrome, no synthetic WebMCP flags)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts --no-audit --no-fund lighthouse@13.5.0
+          CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          test -n "$CHROME_PATH" || { echo 'Chrome not installed on runner'; exit 1; }
+          export CHROME_PATH
+          ./node_modules/.bin/lighthouse https://esc.vn/ --only-categories=agentic-browsing --output=json --output-path=agentic-lighthouse.json --chrome-flags="--headless=new --no-sandbox --disable-dev-shm-usage" --quiet
+      - name: Summarize six applicable audits
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -s agentic-lighthouse.json ]; then
+            echo 'Lighthouse JSON not created. This run is not proof of 6/6.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const data=JSON.parse(fs.readFileSync('agentic-lighthouse.json','utf8'));
+          const names=['agent-accessibility-tree','cumulative-layout-shift','llms-txt','webmcp-form-coverage','webmcp-schema-validity','ard-schema'];
+          const result=names.map(id=>{
+            const a=data.audits?.[id];
+            return {id,applicable:Boolean(a&&!a.notApplicable),score:a?.score??null,display:a?.displayValue??null,passed:Boolean(a&&!a.notApplicable&&a.score===1)};
+          });
+          let output='### ESC Agentic Browsing production audit\n\n| Check | Status | Score |\n|---|---|---|\n';
+          for(const x of result)output+='| '+x.id+' | '+(x.passed?'PASS':x.applicable?'FAIL':'N/A')+' | '+(x.score??'N/A')+' |\n';
+          const count=result.filter(x=>x.passed).length;
+          output+='\n**Verified: '+count+'/6**. Lighthouse version: '+data.lighthouseVersion+'.\n';
+          const inventory=data.audits?.['webmcp-registered-tools'];
+          output+='\nWebMCP tools N/A: '+Boolean(inventory?.notApplicable)+'.\n';
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,output);
+          console.log(JSON.stringify({count,lighthouseVersion:data.lighthouseVersion,result,toolNA:inventory?.notApplicable},null,2));
+          if(count!==6)process.exit(1);
+          NODE
+      - name: Upload complete audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc-agentic-browsing-lighthouse
+          path: |
+            agentic-lighthouse.json
+            ard.json
+            ai-catalog.json
+          if-no-files-found: ignore
+          retention-days: 14
