@@ -11,14 +11,14 @@ Trong Settings → Secrets and variables → Actions của **hosting-org-vn-acti
 | Loại | Tên | Giá trị |
 |---|---|---|
 | Secret | SOURCE_REPO_PAT | PAT chỉ đọc Contents của 2 repo private hosting Astro và PHP |
-| Secret | ENV_FILE | .env của website mới; WC_URL=https://admin.hosting.org.vn, WC_URL_CLIENT=https://webnew.hosting.org.vn; giữ đủ các cấu hình dữ liệu/SSR cần thiết |
+| Secret | ENV_FILE | .env của website mới; WC_URL=https://admin.hosting.org.vn, WC_URL_CLIENT là URL HTTPS hợp lệ; workflow sẽ chuẩn hóa trường công khai này thành https://webnew.hosting.org.vn trên bản sao môi trường dùng cho build/deploy; giữ đủ các cấu hình dữ liệu/SSR cần thiết |
 | Secret | FTP_SERVER | hostname FTPS DirectAdmin |
 | Secret | FTP_USERNAME | tài khoản FTPS chỉ có quyền trên website mới và WordPress tương ứng |
 | Secret | FTP_PASSWORD | mật khẩu FTPS |
 | Secret | ESC_FTPS_CA_PEM | chỉ cần nếu server dùng CA không có trong trust store mặc định |
 | Secret | WP_BUILD_DISPATCH_TOKEN | PAT riêng của WordPress, scoped đúng hosting-org-vn-actions, Contents: write và Actions: read |
 
-Không gửi token hoặc .env qua chat, không commit lên Git. Sau khi xoay SOURCE_REPO_PAT chạy lại bước cài bridge để cập nhật HMAC.
+Giá trị `WC_URL` phải khớp chính xác WordPress quản trị. Chỉ `WC_URL_CLIENT` được ghi đè trên bản sao môi trường; không đổi Secret lưu trên GitHub, không thay đổi mật khẩu/API key hoặc các trường khác. Không gửi token hoặc .env qua chat, không commit lên Git. Sau khi xoay SOURCE_REPO_PAT chạy lại bước cài bridge để cập nhật HMAC.
 
 ## Trình tự
 
