@@ -28,6 +28,22 @@ jobs:
       ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
       ESC_PHP_ROOT: backend
     steps:
+      - name: Validate required installation Secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for key in SOURCE_REPO_PAT ENV_FILE WP_BUILD_DISPATCH_TOKEN FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
+            if [[ -z "${!key:-}" ]]; then
+              echo "::error::Missing required GitHub Actions Secret: $key"
+              missing=1
+            fi
+          done
+          if [[ "$missing" != 0 ]]; then
+            echo "::error::Configure the missing Secrets in hosting-org-vn-actions before installing the WordPress bridge. No hosting files were changed."
+            exit 1
+          fi
+          echo "HOSTING_BRIDGE_SECRETS=PASS"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
