@@ -67,7 +67,7 @@ jobs:
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
-        run: python3 scripts/hosting/prepare.py prepare
+        run: python3 scripts/hosting/with-hosting-env.py prepare.py prepare
       - name: Preflight signed WordPress and FTPS target (deploy only)
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         env:
@@ -78,8 +78,8 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
         run: |
-          python3 scripts/hosting/esc-signed-unzip.py check
-          python3 scripts/hosting/esc-ftps-upload.py probe
+          python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
+          python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py probe
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.9
@@ -109,7 +109,7 @@ jobs:
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
         run: |
           node --check source/dist/server/entry.mjs
-          python3 scripts/hosting/prepare.py package
+          python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy protected runtime environment
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
@@ -120,7 +120,7 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: python3 scripts/hosting/esc-runtime-env-ftps.py
+        run: python3 scripts/hosting/with-hosting-env.py esc-runtime-env-ftps.py
       - name: Transfer signed ZIP via verified FTPS
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         env:
@@ -130,13 +130,13 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: python3 scripts/hosting/esc-ftps-upload.py upload
+        run: python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py upload
       - name: Activate verified release through WordPress PHP
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
-        run: python3 scripts/hosting/esc-signed-unzip.py unpack
+        run: python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py unpack
       - name: Verify current public homepage
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         run: |
