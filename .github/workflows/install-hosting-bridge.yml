@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      HOSTING_WP_ORIGIN: ${{ vars.HOSTING_WP_ORIGIN }}
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
       ENV_FILE: ${{ secrets.ENV_FILE }}
       SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
       WP_BUILD_DISPATCH_TOKEN: ${{ secrets.WP_BUILD_DISPATCH_TOKEN }}
