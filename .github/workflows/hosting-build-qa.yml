@@ -1,0 +1,22 @@
+name: Hosting Build configuration QA
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/hosting/**'
+      - '.github/workflows/build-hosting.yml'
+      - '.github/workflows/install-hosting-bridge.yml'
+      - '.github/workflows/hosting-build-qa.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Python syntax
+        run: python3 -m py_compile scripts/hosting/*.py

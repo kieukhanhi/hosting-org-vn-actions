@@ -1,0 +1,140 @@
+name: Hosting.org.vn - Build Website
+run-name: Hosting build ${{ github.event.client_payload.request_id || github.run_id }}
+on:
+  repository_dispatch:
+    types: [wp_trigger_build]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the verified build to webnew.hosting.org.vn
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build and optional signed deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HOSTING_WP_ORIGIN: ${{ vars.HOSTING_WP_ORIGIN }}
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+      ZIP_PATH: source/upload/escvn.zip
+    steps:
+      - name: Check WordPress request identity
+        env:
+          EVENT: ${{ github.event_name }}
+          REQUEST_ID: ${{ github.event.client_payload.request_id }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == repository_dispatch ]]; then
+            [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::Invalid WordPress request ID"; exit 1; }
+          fi
+          test -n "$SOURCE_REPO_PAT" || { echo "::error::Missing SOURCE_REPO_PAT"; exit 1; }
+          test -n "$ENV_FILE" || { echo "::error::Missing ENV_FILE"; exit 1; }
+          test -n "$HOSTING_WP_ORIGIN" || { echo "::error::Missing HOSTING_WP_ORIGIN Actions variable"; exit 1; }
+      - name: Checkout hosting Actions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout only hosting Astro source
+        uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: main
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Pin source revision
+        working-directory: source
+        run: |
+          echo "ESC_DEPLOY_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Validate and write private build environment
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/prepare.py prepare
+      - name: Preflight signed WordPress and FTPS target (deploy only)
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          python3 scripts/hosting/esc-signed-unzip.py check
+          python3 scripts/hosting/esc-ftps-upload.py probe
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install locked dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Build Astro with fresh WordPress data
+        working-directory: source
+        env:
+          cacheAll: 'false'
+          cachePage: 'false'
+          cacheProduct: 'false'
+          cacheTablePress: 'false'
+          cacheRedirect: 'false'
+          cacheMenu: 'false'
+          cacheProductCategory: 'false'
+        run: pnpm run build-git
+      - name: Validate SSR and package full release
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          node --check source/dist/server/entry.mjs
+          python3 scripts/hosting/prepare.py package
+          echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy protected runtime environment
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/esc-runtime-env-ftps.py
+      - name: Transfer signed ZIP via verified FTPS
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/esc-ftps-upload.py upload
+      - name: Activate verified release through WordPress PHP
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/esc-signed-unzip.py unpack
+      - name: Verify current public homepage
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+        run: |
+          python3 scripts/hosting/prepare.py smoke
+          echo "DEPLOY_SUCCESS=PASS — webnew.hosting.org.vn" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove environment and ZIP
+        if: always()
+        run: rm -f source/.env source/upload/escvn.zip

@@ -1,0 +1,49 @@
+name: Hosting.org.vn - Install WordPress build bridge
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type INSTALL_WEBNEW to install only the hosting.org.vn build bridge
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  install:
+    if: inputs.confirm == 'INSTALL_WEBNEW'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HOSTING_WP_ORIGIN: ${{ vars.HOSTING_WP_ORIGIN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+      WP_BUILD_DISPATCH_TOKEN: ${{ secrets.WP_BUILD_DISPATCH_TOKEN }}
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+      ESC_PHP_ROOT: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: main
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend
+          persist-credentials: false
+      - name: Validate WordPress bridge PHP syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in backend/unzip-v2.php backend/esc-delta.php backend/wp-content/mu-plugins/esc-{github-trigger-config,buildhub-direct,private-vps-build}.php backend/wp-content/plugins/github-trigger/vcs-{build-trigger,hook,mini-events}.php; do
+            php -l "$file"
+          done
+      - name: Install allowlisted bridge and verify signed readback
+        run: python3 scripts/hosting/bootstrap.py
