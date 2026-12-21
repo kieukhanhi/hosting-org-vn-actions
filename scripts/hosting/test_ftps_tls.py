@@ -11,6 +11,20 @@ spec.loader.exec_module(transport)
 
 
 class VerifiedFTPSTest(unittest.TestCase):
+    def test_accepted_server_formats(self):
+        for raw in ("ftp.example.com", "ftp.example.com:21", "ftps://ftp.example.com:21/",
+                    "ftp://ftp.example.com/", ' "ftp.example.com" '):
+            with self.subTest(raw=raw):
+                self.assertEqual(transport.normalize_ftps_server(raw), "ftp.example.com")
+
+    def test_reject_ambiguous_server_formats(self):
+        for raw in ("https://ftp.example.com", "ftp.example.com:2222", "ftps://ftp.example.com:990",
+                    "ftp://user:password@ftp.example.com", "ftp.example.com/public_html",
+                    "ftp.example.com?query=1", "ftp.example.com other", "ftp.example.com:invalid"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(transport.FTPSConfigurationError):
+                    transport.normalize_ftps_server(raw)
+
     def test_certificate_rejection_before_login(self):
         ftp = MagicMock()
         error = ssl.SSLCertVerificationError("simulated certificate rejection")
