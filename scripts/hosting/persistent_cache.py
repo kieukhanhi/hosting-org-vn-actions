@@ -15,6 +15,8 @@ import sys
 import tempfile
 import uuid
 import zipfile
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 FLAGS = ("cacheAll", "cachePage", "cacheProduct", "cacheTablePress",
          "cacheRedirect", "cacheMenu", "cacheProductCategory")
@@ -263,14 +265,64 @@ def publish(ftp, bundle: Path) -> None:
             pass
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def ensure_menu_fresh(root: Path, marker: Path) -> None:
+    """Older Hosting PHP may not register the dirty-menu route yet.
+
+    A missing route is not evidence that the menu has not changed.
+    Drop only the menu snapshot so Astro uses its normal full Menu API.
+    """
+    menu = root / "menus.json"
+    if os.environ.get("cacheMenu") != "true" or not menu.is_file():
+        return
+    url = "https://admin.hosting.org.vn/wp-json/astro/v1/get-menu-logs"
+    try:
+        with build_opener(NoRedirect()).open(
+                Request(url, headers={"Accept": "application/json"}), timeout=10):
+            return
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        if code != 404:
+            # The existing Astro stale-fallback guard handles other errors.
+            return
+    except (URLError, OSError):
+        return
+
+    # When the menu log API is not installed, a full menu refresh is cheaper
+    # and safer than holding stale data or invalidating all the other caches.
+    marker.write_text("full-refresh-required\n", encoding="utf-8")
+    menu.unlink()
+    print("HOSTING_CACHE_MENU=FULL_REFRESH (menu log endpoint returned HTTP 404)")
+
+
+def snapshot_fingerprint(root: Path) -> str:
+    """Content-only identity, independent of extracted ZIP timestamps."""
+    digest = hashlib.sha256()
+    for path in files(root):
+        digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\x00")
+        digest.update(bytes.fromhex(file_hash(path)))
+    return digest.hexdigest()
+
+
 def transfer(mode: str) -> None:
     root = SOURCE / ".cache"
     key, context = identity()
+    marker = Path(os.environ["RUNNER_TEMP"]) / "hosting-cache-fingerprint"
     ftp = None
     try:
         with tempfile.TemporaryDirectory(prefix="hosting-cache-") as tmp:
             bundle = Path(tmp) / "snapshot.bundle"
             if mode == "save":
+                # Skip expensive upload/readback when the authenticated snapshot
+                # already on the server is byte-for-byte identical by content.
+                if marker.is_file() and marker.read_text() == snapshot_fingerprint(root):
+                    print("HOSTING_CACHE_SAVE=PASS unchanged=true (verified snapshot reused)")
+                    return
                 count = create_bundle(root, bundle, key, context)
             ftp = connection()
             private_directory(ftp, create=mode == "save")
@@ -279,6 +331,8 @@ def transfer(mode: str) -> None:
                 get_bundle(ftp, name, bundle)
                 count = restore_bundle(bundle, root, key, context)
                 print(f"HOSTING_CACHE_RESTORE=HIT files={count} bytes={bundle.stat().st_size}")
+                marker.write_text(snapshot_fingerprint(root), encoding="utf-8")
+                ensure_menu_fresh(root, Path(os.environ["RUNNER_TEMP"]) / "hosting-menu-full-refresh")
             else:
                 publish(ftp, bundle)
                 print(f"HOSTING_CACHE_SAVE=PASS files={count} bytes={bundle.stat().st_size}")
@@ -308,6 +362,15 @@ def verify_build(log: Path) -> None:
     # A processed-cache hit may not process/copy its referenced images again.
     # Restore only missing image files; never overwrite newly generated assets.
     root = SOURCE / ".cache"
+    marker = Path(os.environ.get("RUNNER_TEMP", str(log.parent))) / "hosting-menu-full-refresh"
+    if marker.exists():
+        menus = root / "menus.json"
+        if not menus.is_file():
+            raise ValueError("Required full WordPress menu refresh did not produce a menu")
+        rows = json.loads(menus.read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("Required full WordPress menu refresh returned no menu")
+        print("HOSTING_CACHE_MENU=PASS (fresh menu loaded)")
     images = SOURCE / "dist/client/images"
     count = 0
     for path in files(root):

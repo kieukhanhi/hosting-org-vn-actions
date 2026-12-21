@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 import ftplib
+from urllib.error import HTTPError
 import persistent_cache as p
 
 
@@ -54,6 +55,17 @@ class CacheTest(unittest.TestCase):
                 p.restore_bundle(bundle, Path(tmp) / "tampered", key, context)
             self.assertFalse((Path(tmp) / "tampered").exists())
 
+    def test_fingerprint_ignores_mtime_but_not_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "pages.json"
+            target.write_text("[1]", encoding="utf-8")
+            before = p.snapshot_fingerprint(root)
+            os.utime(target, (10, 10))
+            self.assertEqual(before, p.snapshot_fingerprint(root))
+            target.write_text("[2]", encoding="utf-8")
+            self.assertNotEqual(before, p.snapshot_fingerprint(root))
+
     def test_authenticated_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp) / "bundle"
@@ -68,6 +80,27 @@ class CacheTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.restore_bundle(bundle, Path(tmp) / "restored", key, {})
             self.assertFalse((Path(tmp) / "outside").exists())
+
+    def test_missing_menu_route_refetches_only_menu(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"cacheMenu": "true", "RUNNER_TEMP": tmp}), patch.object(p, "SOURCE", Path(tmp)):
+            cache = p.SOURCE / ".cache"
+            cache.mkdir()
+            (cache / "menus.json").write_text("[1]", encoding="utf-8")
+            (cache / "pages.json").write_text("[2]", encoding="utf-8")
+            marker = Path(tmp) / "hosting-menu-full-refresh"
+            opener = unittest.mock.Mock()
+            opener.open.side_effect = HTTPError("https://admin.hosting.org.vn", 404, "missing", {}, None)
+            with patch.object(p, "build_opener", return_value=opener):
+                p.ensure_menu_fresh(cache, marker)
+            self.assertTrue(marker.exists())
+            self.assertFalse((cache / "menus.json").exists())
+            self.assertTrue((cache / "pages.json").exists())
+            log = Path(tmp) / "build.log"
+            log.write_text("build complete", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                p.verify_build(log)
+            (cache / "menus.json").write_text("[3]", encoding="utf-8")
+            p.verify_build(log)
 
     def test_images_and_stale_guard(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(p, "SOURCE", Path(tmp)):

@@ -76,3 +76,5 @@ explicit cold build without publishing. Normal WordPress builds use the incremen
 cache. Check `HOSTING_CACHE_FLAGS`, `HOSTING_CACHE_RESTORE=HIT/MISS`,
 `HOSTING_CACHE_IMAGES=PASS`, and `HOSTING_CACHE_SAVE=PASS` in the build log.
 A successful first build must precede a meaningful warm-cache timing comparison.
+
+If the Hosting WordPress menu log route returns HTTP 404, discard only the cached menu and require a successful full menu fetch; all other incremental snapshots remain available. After an authenticated restore, identical cache contents are reused without another upload. A changed cache still requires the protected staged transfer.
