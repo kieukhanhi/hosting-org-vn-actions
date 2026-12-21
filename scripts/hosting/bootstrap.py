@@ -129,14 +129,14 @@ def main() -> None:
                 raise RuntimeError("FTPS promoted source checksum mismatch: " + name)
         # Authenticated readback confirms correct frontend host, signed PHP
         # identity and HMAC secret BEFORE the new v2 endpoint is accepted.
-        check = subprocess.run([sys.executable, str(Path(__file__).with_name("esc-signed-unzip.py")), "check"],
+        check = subprocess.run([sys.executable, str(Path(__file__).with_name("esc-signed-unzip.py")), "check-dispatch"],
                                capture_output=True, text=True, timeout=90)
         if check.returncode != 0:
             diagnostic = check.stderr.strip().splitlines()[-1:]
             reason = diagnostic[0] if diagnostic else "unknown readback failure"
             raise RuntimeError("Live signed preflight failed: " + reason[:180])
         release_ok = True
-        print("ESC_PHP_UNZIP_V2=PASS paths="+str(len(FILES))+" signed_check=PASS external_key=installed")
+        print("ESC_PHP_UNZIP_V2=PASS paths="+str(len(FILES))+" signed_check=PASS wordpress_dispatch=PASS external_key=installed")
     except BaseException:
         if ftp:
             errors = 0

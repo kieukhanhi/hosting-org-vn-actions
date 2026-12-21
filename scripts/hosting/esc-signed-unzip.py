@@ -101,7 +101,7 @@ def post(config: dict[str, str], data: dict) -> dict:
         "Content-Type": "application/json", "Cache-Control": "no-store",
         "X-Esc-Deploy-Timestamp": timestamp,
         "X-Esc-Deploy-Signature": signature,
-    }, timeout=300 if data["action"] == "unpack" else 30)
+    }, timeout=300 if data["action"] == "unpack" else (60 if data.get("probe_dispatch") is True else 30))
     try:
         parsed = json.loads(body)
     except (ValueError, UnicodeError) as exc:
@@ -138,16 +138,43 @@ def release_zip(config: dict[str, str], path: Path, commit: str) -> str:
     return digest.hexdigest()
 
 
+def validate_wordpress_dispatch_receipt(result: dict) -> None:
+    probe = result.get("dispatch_probe")
+    if not isinstance(probe, dict):
+        raise RuntimeError("WordPress runtime dispatch probe is not installed")
+    if probe.get("ok") is True and probe.get("stage") == "repository_dispatch" and probe.get("status") == 204:
+        print("HOSTING_WORDPRESS_RUNTIME_DISPATCH=PASS")
+        return
+    stage = probe.get("stage")
+    reason = probe.get("reason")
+    status = probe.get("status")
+    if stage not in ("token_file", "runtime", "read_actions", "repository_dispatch"):
+        stage = "unknown"
+    if reason not in ("missing_or_unreadable", "probe_not_loaded", "connection_failed",
+                       "invalid_token", "rate_limit", "permission_denied", "sso_required",
+                       "non_github_or_proxy_denial", "github_forbidden", "repository_or_workflow_not_found",
+                       "http_error"):
+        reason = "unknown"
+    if type(status) is not int or not 0 <= status <= 599:
+        status = 0
+    raise RuntimeError(f"WordPress runtime GitHub probe failed: stage={stage} HTTP={status} reason={reason}")
+
+
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "unpack"):
-        raise ValueError("Usage: esc-signed-unzip.py check|unpack")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "check-dispatch", "unpack"):
+        raise ValueError("Usage: esc-signed-unzip.py check|check-dispatch|unpack")
     c = configuration()
     common = {"host": c["host"], "target": c["target"]}
-    if sys.argv[1] == "check":
+    if sys.argv[1] in ("check", "check-dispatch"):
         status, marker = http_request(c["backend"] + "/unzip-v2.ready")
         if status != 200 or marker.strip() != b"ESC_ASTRO_UNZIP_PROTOCOL=2":
             raise RuntimeError("Existing WordPress signed unzip v2 marker missing")
-        post(c, {"action": "check", **common})
+        request = {"action": "check", **common}
+        if sys.argv[1] == "check-dispatch":
+            request["probe_dispatch"] = True
+        result = post(c, request)
+        if sys.argv[1] == "check-dispatch":
+            validate_wordpress_dispatch_receipt(result)
         print("ESC_SIGNED_UNZIP_PREFLIGHT=PASS")
         return
     digest = release_zip(c, Path(os.environ.get("ZIP_PATH", "source/upload/escvn.zip")),
