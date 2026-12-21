@@ -23,3 +23,26 @@ jobs:
 
       - name: Test fixed frontend normalization and rejected targets
         run: python3 scripts/hosting/test_hosting_env.py
+
+      - name: Test verified TLS before login
+        run: python3 scripts/hosting/test_ftps_tls.py
+
+  ftps-certificate:
+    # Read-only integration check with no FTP user/password and no deploy.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify current FTPS server certificate without logging in
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          if [[ -z "$FTP_SERVER" ]]; then
+            echo "::notice::FTP_SERVER is not configured; skipping TLS preflight"
+            exit 0
+          fi
+          python3 scripts/hosting/esc-ftps-upload.py tls-preflight

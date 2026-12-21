@@ -32,33 +32,68 @@ def target_from_env(raw: str) -> str:
     return "/domains/webnew.hosting.org.vn/public_html/"
 
 
+class FTPSCertificateError(RuntimeError):
+    """Safe certificate diagnostics; never include secret hostnames or cert subjects."""
+
+
+def certificate_reason(code: int | None) -> str:
+    return {
+        9: "certificate_not_yet_valid",
+        10: "certificate_expired",
+        18: "self_signed_certificate",
+        19: "self_signed_certificate_in_chain",
+        20: "issuer_certificate_missing_or_untrusted",
+        21: "unable_to_verify_leaf_certificate",
+        62: "hostname_mismatch",
+        64: "ip_address_mismatch",
+    }.get(code, "other_verification_failure")
+
+
+def open_verified_ftps() -> ftplib.FTP_TLS:
+    server = os.environ["FTP_SERVER"].strip()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", server):
+        raise ValueError("FTP_SERVER must be a valid hostname")
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    # Optional trusted CA PEM, never disable CA or hostname verification.
+    extra_ca = os.environ.get("ESC_FTPS_CA_PEM", "")
+    if extra_ca:
+        ctx.load_verify_locations(cadata=extra_ca)
+    ftp = ftplib.FTP_TLS(context=ctx, timeout=25)
+    try:
+        ftp.connect(server, 21, timeout=25)
+        # Verify the server before sending a username/password.
+        ftp.auth()
+    except ssl.SSLCertVerificationError as exc:
+        ftp.close()
+        code = getattr(exc, "verify_code", None)
+        raise FTPSCertificateError(
+            "FTPS server TLS verification failed: " + certificate_reason(code) +
+            " (verify_code=" + str(code) + "). No credentials were sent."
+        ) from exc
+    except BaseException:
+        ftp.close()
+        raise
+    return ftp
+
+
 def connect() -> ftplib.FTP_TLS:
     # Validate destination before sending credentials or connecting.
     target = target_from_env(os.environ["ENV_FILE"])
     if os.environ.get("ASTRO_FTP_TARGET") != target:
         raise ValueError("Remote FTP target mismatch")
-    server = os.environ["FTP_SERVER"].strip()
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", server):
-        raise ValueError("FTP_SERVER must be a valid hostname")
     if not os.environ.get("FTP_USERNAME") or not os.environ.get("FTP_PASSWORD"):
         raise ValueError("Missing FTP credentials")
-    ctx = ssl.create_default_context()
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    # The optional CA bundle is an X.509 certificate chain, never a toggle to
-    # disable certificate validation. PSE-equivalent strict verified TLS only.
-    extra_ca = os.environ.get("ESC_FTPS_CA_PEM", "")
-    if extra_ca:
-        ctx.load_verify_locations(cadata=extra_ca)
-    ftp = ftplib.FTP_TLS(context=ctx, timeout=25)
-    ftp.connect(server, 21, timeout=25)
-    ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
-    ftp.prot_p()
-    ftp.set_pasv(True)
-    target = target_from_env(os.environ["ENV_FILE"])
-    if os.environ.get("ASTRO_FTP_TARGET", target) != target:
-        raise ValueError("Remote FTP target mismatch")
-    ftp.cwd(target)
-    ftp.voidcmd("TYPE I")
+    ftp = open_verified_ftps()
+    try:
+        ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+        ftp.prot_p()
+        ftp.set_pasv(True)
+        ftp.cwd(target)
+        ftp.voidcmd("TYPE I")
+    except BaseException:
+        ftp.close()
+        raise
     return ftp
 
 
@@ -108,11 +143,15 @@ def upload(ftp: ftplib.FTP_TLS, path: Path) -> None:
 
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode not in ("probe", "upload"):
-        raise ValueError("Usage: esc-ftps-upload.py probe|upload")
+    if mode not in ("probe", "upload", "tls-preflight"):
+        raise ValueError("Usage: esc-ftps-upload.py probe|upload|tls-preflight")
     ftp = None
     try:
         start = time.monotonic()
+        if mode == "tls-preflight":
+            ftp = open_verified_ftps()
+            print("HOSTING_FTPS_TLS=PASS (certificate and hostname verified; no login)")
+            return
         ftp = connect()
         if mode == "probe":
             print("ESC_VERIFIED_FTPS_PROBE=PASS elapsed_ms=" + str(int((time.monotonic() - start) * 1000)))
@@ -132,6 +171,9 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
+    except FTPSCertificateError as e:
+        print("::error::" + str(e), file=sys.stderr)
+        sys.exit(1)
     except (ValueError, RuntimeError, OSError, ssl.SSLError, *ftplib.all_errors) as e:
         print("::error::ESC verified FTPS failed (" + type(e).__name__ + ")", file=sys.stderr)
         sys.exit(1)
