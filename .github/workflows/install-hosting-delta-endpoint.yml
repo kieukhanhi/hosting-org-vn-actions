@@ -1,0 +1,57 @@
+name: Install pinned Hosting PHP delta endpoint
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'requests/hosting-delta-manifest-php.txt'
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact one-file release request
+        run: |
+          grep -Fx 'hosting-unzip-v2 24302c4d6b41416a0c843a2b611f0ed9a99b8102 a9da6edcd387caf221f4ddb990c1459b1f0c938c' 'requests/hosting-delta-manifest-php.txt'
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 24302c4d6b41416a0c843a2b611f0ed9a99b8102
+          path: hosting-old
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          sparse-checkout: unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: a9da6edcd387caf221f4ddb990c1459b1f0c938c
+          path: hosting-new
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+          sparse-checkout: unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - name: Install only unzip-v2.php and verify signed manifest readback
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          set -euo pipefail
+          test "$(git -C hosting-old rev-parse HEAD)" = '24302c4d6b41416a0c843a2b611f0ed9a99b8102'
+          test "$(git -C hosting-new rev-parse HEAD)" = 'a9da6edcd387caf221f4ddb990c1459b1f0c938c'
+          php -l hosting-new/unzip-v2.php
+          python3 scripts/hosting/with-hosting-env.py install-delta-endpoint.py
