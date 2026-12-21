@@ -27,6 +27,9 @@ jobs:
       - name: Test verified TLS before login
         run: python3 scripts/hosting/test_ftps_tls.py
 
+      - name: Test WordPress dispatch permission probe
+        run: python3 scripts/hosting/test_dispatch_permission.py
+
   ftps-certificate:
     # Read-only integration check with no FTP user/password and no deploy.
     if: github.event_name == 'push'
@@ -46,3 +49,22 @@ jobs:
             exit 0
           fi
           python3 scripts/hosting/esc-ftps-upload.py tls-preflight
+
+  wordpress-dispatch-permission:
+    # A dedicated event type that does not trigger a build or deploy.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify WordPress token read and dispatch permissions (no build)
+        env:
+          WP_BUILD_DISPATCH_TOKEN: ${{ secrets.WP_BUILD_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$WP_BUILD_DISPATCH_TOKEN" ]]; then
+            echo "::notice::WP_BUILD_DISPATCH_TOKEN is not configured; skipping permission check"
+            exit 0
+          fi
+          python3 scripts/hosting/dispatch_permission.py
