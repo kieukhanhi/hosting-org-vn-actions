@@ -48,12 +48,25 @@ def metadata(archive: ZipFile, info) -> dict:
 
 
 def candidate(previous: Path, current: Path, output: Path) -> dict:
-    if output.resolve() in {previous.resolve(), current.resolve()}:
+    if output.resolve() == previous.resolve():
+        raise ValueError('Output must differ from both inputs')
+    with ZipFile(previous) as old:
+        old_entries = entries(old)
+
+        def previous_metadata(name, size):
+            old_info = old_entries.get('client/' + name)
+            return metadata(old, old_info) if old_info is not None and old_info.file_size == size else None
+
+        return make_candidate(current, output, previous_metadata)
+
+
+def make_candidate(current: Path, output: Path, previous_metadata) -> dict:
+    if output.resolve() == current.resolve():
         raise ValueError('Output must differ from both inputs')
     created = False
     try:
-        with ZipFile(previous) as old, ZipFile(current) as new:
-            old_entries, new_entries = entries(old), entries(new)
+        with ZipFile(current) as new:
+            new_entries = entries(new)
             files, reuse = {}, []
             total = 0
             for full, info in sorted(new_entries.items()):
@@ -64,8 +77,7 @@ def candidate(previous: Path, current: Path, output: Path) -> dict:
                 if len(files) >= 10000 or info.file_size > 41943040 or total > 805306368:
                     raise ValueError('Hosting receiver inventory bounds exceeded')
                 meta = files[name] = metadata(new, info)
-                old_info = old_entries.get(full)
-                if old_info is not None and old_info.file_size == info.file_size and metadata(old, old_info) == meta:
+                if previous_metadata(name, info.file_size) == meta:
                     reuse.append(name)
             payload = json.dumps({'format': 1, 'files': files, 'reuse': reuse},
                                  separators=(',', ':')).encode()

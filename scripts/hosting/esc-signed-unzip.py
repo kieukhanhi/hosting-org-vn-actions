@@ -81,7 +81,11 @@ def http_request(url: str, body: bytes | None = None, headers: dict | None = Non
     opener = build_opener(RejectRedirect())
     try:
         with opener.open(req, timeout=timeout) as response:
-            return response.status, response.read(2 * 1024 * 1024)
+            limit = 2 * 1024 * 1024 + 4096  # inventory plus its JSON envelope
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise RuntimeError("Signed deploy response exceeded size limit")
+            return response.status, raw
     except HTTPError as error:
         raise RuntimeError(f"Signed deploy server returned HTTP {error.code}") from error
     except URLError as error:
@@ -101,12 +105,12 @@ def post(config: dict[str, str], data: dict) -> dict:
         "Content-Type": "application/json", "Cache-Control": "no-store",
         "X-Esc-Deploy-Timestamp": timestamp,
         "X-Esc-Deploy-Signature": signature,
-    }, timeout=300 if data["action"] == "unpack" else (60 if data.get("probe_dispatch") is True else 30))
+    }, timeout=300 if data["action"] == "unpack" else (60 if data.get("probe_dispatch") is True or data["action"] == "manifest" else 30))
     try:
         parsed = json.loads(body)
     except (ValueError, UnicodeError) as exc:
         raise RuntimeError("Signed deploy endpoint returned non-JSON") from exc
-    if status != 200 or parsed.get("ok") is not True or parsed.get("protocol") != 2:
+    if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True or parsed.get("protocol") != 2:
         raise RuntimeError("Signed deploy endpoint denied request")
     for field in ("host", "target"):
         if parsed.get(field) != config[field]:
@@ -177,9 +181,19 @@ def main() -> None:
             validate_wordpress_dispatch_receipt(result)
         print("ESC_SIGNED_UNZIP_PREFLIGHT=PASS")
         return
-    digest = release_zip(c, Path(os.environ.get("ZIP_PATH", "source/upload/escvn.zip")),
-                         os.environ.get("ESC_DEPLOY_COMMIT", ""))
+    path = Path(os.environ.get("ZIP_PATH", "source/upload/escvn.zip"))
+    digest = release_zip(c, path, os.environ.get("ESC_DEPLOY_COMMIT", ""))
+    expected_reuse = None
+    with ZipFile(path) as archive:
+        if "esc-delta-manifest.json" in archive.namelist():
+            manifest = json.loads(archive.read("esc-delta-manifest.json"))
+            expected_reuse = len(manifest["reuse"])
     result = post(c, {"action": "unpack", "sha256": digest, **common})
+    if expected_reuse is not None:
+        actual_reuse = result.get("delta_reused")
+        if type(actual_reuse) is not int or actual_reuse != expected_reuse:
+            raise RuntimeError("Signed delta receipt does not match expected reuse")
+        print("HOSTING_DELTA_ACTIVATED=PASS reused_assets=" + str(actual_reuse))
     if result.get("sha256") != digest or result.get("files_activated", 0) < 2:
         raise RuntimeError("Signed deploy returned invalid release receipt")
     print("ESC_SIGNED_UNZIP=PASS sha_prefix=" + digest[:12])
