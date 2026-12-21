@@ -78,3 +78,11 @@ cache. Check `HOSTING_CACHE_FLAGS`, `HOSTING_CACHE_RESTORE=HIT/MISS`,
 A successful first build must precede a meaningful warm-cache timing comparison.
 
 If the Hosting WordPress menu log route returns HTTP 404, discard only the cached menu and require a successful full menu fetch; all other incremental snapshots remain available. After an authenticated restore, identical cache contents are reused without another upload. A changed cache still requires the protected staged transfer.
+
+
+## Build timing and offline delta preview
+
+- Builds report separate elapsed seconds for dependencies, Astro, ZIP packaging and archive FTPS. Node 24 uses a private compile directory for the Astro step only; it is cleaned afterward. The GitHub-hosted runner does not retain this cache across jobs. The existing pnpm store cache and protected WordPress snapshot are unchanged.
+- For a manual benchmark, set `deploy=false` and `skip_package=true` to run Astro and validate its entrypoints without creating a ZIP. This mode **still saves the normal private WordPress snapshot**; it is not a no-remote-write job. Standard builds and WordPress requests still package and validate the full signed release. Packaging cannot be skipped for deploy.
+- Compare two previously built **local full Hosting ZIPs** with `python3 scripts/hosting/delta_preview.py old.zip new.zip candidate.zip`. The script reports whole-archive sizes and count of reusable assets. It keeps SSR, the homepage and root SEO controls, and omits only eligible client files with identical size and SHA-256. It makes no requests and never sends an archive. Use only test inputs outside public directories.
+- **Production still uses full ZIP.** The current Hosting WordPress host guard accepts only signed `check` and `unpack`, not the signed `manifest` action. Do not deploy an offline candidate. Enabling real delta needs a Hosting PHP change, a trustworthy live manifest tied to the target, a receiver parity/rollback test, and a full-ZIP fallback. No ESC credentials, paths, or workflows are shared.
