@@ -71,10 +71,8 @@ def main() -> None:
     dispatch_token = os.environ.get("WP_BUILD_DISPATCH_TOKEN", "").strip()
     if len(dispatch_token) < 20 or any(ch.isspace() for ch in dispatch_token):
         raise ValueError("Missing WordPress dispatch token")
-    from urllib.request import Request, urlopen
-    with urlopen(Request("https://api.github.com/repos/kieukhanhi/hosting-org-vn-actions/actions/workflows/build-hosting.yml", headers={"Authorization": "Bearer " + dispatch_token, "Accept": "application/vnd.github+json", "User-Agent": "hosting-build-bootstrap"}), timeout=25) as response:
-        if response.status != 200:
-            raise ValueError("WordPress token cannot read the new workflow")
+    from dispatch_permission import verify
+    verify(dispatch_token)
     if not os.environ.get("SOURCE_REPO_PAT"):
         raise ValueError("Missing signed endpoint authorization")
     root = "/domains/" + wp_host
