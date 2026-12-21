@@ -49,10 +49,38 @@ def certificate_reason(code: int | None) -> str:
     }.get(code, "other_verification_failure")
 
 
+class FTPSConfigurationError(RuntimeError):
+    """Safe, actionable message about the format of the FTPS endpoint."""
+
+
+def normalize_ftps_server(raw: str) -> str:
+    # Accept a hostname, hostname:21, or an FTP/FTPS URL containing only
+    # that hostname and optional explicit FTPS port. All connections still
+    # negotiate and verify TLS with AUTH TLS; never use plaintext login.
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    if not value or any(ch.isspace() or ord(ch) < 32 for ch in value):
+        raise FTPSConfigurationError("FTP_SERVER must contain one hostname; no spaces or additional text")
+    try:
+        parsed = urlsplit(value if "://" in value else "//" + value)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise FTPSConfigurationError("FTP_SERVER is not a valid hostname or FTP URL") from None
+    if parsed.scheme.lower() not in ("", "ftp", "ftps"):
+        raise FTPSConfigurationError("FTP_SERVER must be a hostname or FTP/FTPS URL, not an HTTP or DirectAdmin URL")
+    if parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+        raise FTPSConfigurationError("FTP_SERVER must not contain credentials, paths, queries or fragments")
+    if port not in (None, 21):
+        raise FTPSConfigurationError("FTP_SERVER must use explicit FTPS port 21; do not enter the DirectAdmin port or implicit FTPS port")
+    if not host or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host) or ".." in host:
+        raise FTPSConfigurationError("FTP_SERVER must contain a valid hostname")
+    return host
+
+
 def open_verified_ftps() -> ftplib.FTP_TLS:
-    server = os.environ["FTP_SERVER"].strip()
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", server):
-        raise ValueError("FTP_SERVER must be a valid hostname")
+    server = normalize_ftps_server(os.environ["FTP_SERVER"])
     ctx = ssl.create_default_context()
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     # Optional trusted CA PEM, never disable CA or hostname verification.
@@ -171,7 +199,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except FTPSCertificateError as e:
+    except (FTPSCertificateError, FTPSConfigurationError) as e:
         print("::error::" + str(e), file=sys.stderr)
         sys.exit(1)
     except (ValueError, RuntimeError, OSError, ssl.SSLError, *ftplib.all_errors) as e:
