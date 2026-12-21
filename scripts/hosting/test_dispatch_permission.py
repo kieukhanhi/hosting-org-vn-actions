@@ -1,11 +1,26 @@
 import json
+import importlib.util
+from pathlib import Path
 import unittest
 from urllib.error import HTTPError
 from unittest.mock import MagicMock, patch
 import dispatch_permission as probe
 
+spec = importlib.util.spec_from_file_location('signed', Path(__file__).with_name('esc-signed-unzip.py'))
+signed = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(signed)
+
 
 class DispatchPermissionTest(unittest.TestCase):
+    def test_rejects_failed_wordpress_dispatch_receipt(self):
+        with self.assertRaisesRegex(RuntimeError, "stage=repository_dispatch HTTP=403 reason=permission_denied"):
+            signed.validate_wordpress_dispatch_receipt({"dispatch_probe": {
+                "ok": False, "stage": "repository_dispatch", "status": 403, "reason": "permission_denied"}})
+        with self.assertRaisesRegex(RuntimeError, "not installed"):
+            signed.validate_wordpress_dispatch_receipt({})
+        signed.validate_wordpress_dispatch_receipt({"dispatch_probe": {
+            "ok": True, "stage": "repository_dispatch", "status": 204}})
+
     def test_probes_without_requesting_a_build(self):
         opener = MagicMock()
         read = MagicMock()
