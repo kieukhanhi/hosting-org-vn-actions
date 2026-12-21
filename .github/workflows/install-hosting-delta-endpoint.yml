@@ -22,11 +22,11 @@ jobs:
           persist-credentials: false
       - name: Verify exact one-file release request
         run: |
-          grep -Fx 'hosting-unzip-v2 24302c4d6b41416a0c843a2b611f0ed9a99b8102 a9da6edcd387caf221f4ddb990c1459b1f0c938c' 'requests/hosting-delta-manifest-php.txt'
+          grep -Fx 'hosting-unzip-v2 2db0435df38aaf60113f1158f206b879ac04a993 a9da6edcd387caf221f4ddb990c1459b1f0c938c' 'requests/hosting-delta-manifest-php.txt'
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: 24302c4d6b41416a0c843a2b611f0ed9a99b8102
+          ref: 2db0435df38aaf60113f1158f206b879ac04a993
           path: hosting-old
           token: ${{ secrets.SOURCE_REPO_PAT }}
           persist-credentials: false
@@ -51,7 +51,7 @@ jobs:
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
         run: |
           set -euo pipefail
-          test "$(git -C hosting-old rev-parse HEAD)" = '24302c4d6b41416a0c843a2b611f0ed9a99b8102'
+          test "$(git -C hosting-old rev-parse HEAD)" = '2db0435df38aaf60113f1158f206b879ac04a993'
           test "$(git -C hosting-new rev-parse HEAD)" = 'a9da6edcd387caf221f4ddb990c1459b1f0c938c'
           php -l hosting-new/unzip-v2.php
           python3 scripts/hosting/with-hosting-env.py install-delta-endpoint.py
