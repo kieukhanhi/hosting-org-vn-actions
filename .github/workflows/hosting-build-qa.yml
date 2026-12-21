@@ -30,6 +30,9 @@ jobs:
       - name: Test WordPress dispatch permission probe
         run: python3 scripts/hosting/test_dispatch_permission.py
 
+      - name: Test private incremental cache and ENV_FILE flags
+        run: python3 scripts/hosting/test_persistent_cache.py
+
   ftps-certificate:
     # Read-only integration check with no FTP user/password and no deploy.
     if: github.event_name == 'push'
