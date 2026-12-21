@@ -36,6 +36,9 @@ jobs:
       - name: Test offline Hosting delta packaging and file parity
         run: python3 scripts/hosting/test_delta_preview.py
 
+      - name: Test signed delta archive selection and full fallback
+        run: python3 scripts/hosting/test_select_delta.py
+
   ftps-certificate:
     # Read-only integration check with no FTP user/password and no deploy.
     if: github.event_name == 'push'

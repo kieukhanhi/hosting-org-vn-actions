@@ -21,6 +21,11 @@ on:
         type: boolean
         default: false
         required: true
+      force_full_zip:
+        description: Deploy a full ZIP even when a verified delta would be smaller
+        type: boolean
+        default: false
+        required: true
       refresh_cache:
         description: Ignore previous cache and rebuild from WordPress
         type: boolean
@@ -150,6 +155,14 @@ jobs:
           TIMEFORMAT='HOSTING_PHASE_PACKAGE_SECONDS=%3R'
           time python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare full ZIP with signed Hosting delta
+        if: inputs.skip_package != true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          HOSTING_APPLY_DELTA: ${{ github.event_name == 'repository_dispatch' || inputs.deploy == true }}
+          HOSTING_FORCE_FULL_ZIP: ${{ inputs.force_full_zip == true || vars.HOSTING_FORCE_FULL_ZIP == 'true' }}
+        run: python3 scripts/hosting/with-hosting-env.py select-delta.py
       - name: Save verified private incremental cache
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
@@ -196,5 +209,5 @@ jobs:
       - name: Remove environment, ZIP and private cache
         if: always()
         run: |
-          rm -f source/.env source/upload/escvn.zip "$RUNNER_TEMP/hosting-build.log"
+          rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
           rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile"
