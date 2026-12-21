@@ -16,6 +16,11 @@ on:
         type: boolean
         default: false
         required: true
+      skip_package:
+        description: Build-only benchmark without creating a release ZIP (cache is still saved)
+        type: boolean
+        default: false
+        required: true
       refresh_cache:
         description: Ignore previous cache and rebuild from WordPress
         type: boolean
@@ -39,6 +44,8 @@ jobs:
       - name: Check WordPress request identity
         env:
           EVENT: ${{ github.event_name }}
+          SKIP_PACKAGE: ${{ inputs.skip_package }}
+          DEPLOY_REQUESTED: ${{ inputs.deploy }}
           REQUEST_ID: ${{ github.event.client_payload.request_id }}
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
@@ -47,6 +54,10 @@ jobs:
           set -euo pipefail
           if [[ "$EVENT" == repository_dispatch ]]; then
             [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::Invalid WordPress request ID"; exit 1; }
+          fi
+          if [[ "$SKIP_PACKAGE" == true && ( "$EVENT" != workflow_dispatch || "$DEPLOY_REQUESTED" == true ) ]]; then
+            echo "::error::skip_package is only valid for a manual build without deployment"
+            exit 1
           fi
           missing=0
           test -n "$SOURCE_REPO_PAT" || { echo "::error::Missing SOURCE_REPO_PAT"; missing=1; }
@@ -109,23 +120,35 @@ jobs:
           cache-dependency-path: source/pnpm-lock.yaml
       - name: Install locked dependencies
         working-directory: source
-        run: pnpm install --frozen-lockfile --prefer-offline
+        shell: bash
+        run: |
+          TIMEFORMAT='HOSTING_PHASE_DEPENDENCIES_SECONDS=%3R'
+          time pnpm install --frozen-lockfile --prefer-offline
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash
         run: |
           set -euo pipefail
           install -m 600 /dev/null "$RUNNER_TEMP/hosting-build.log"
-          pnpm run build-git 2>&1 | tee "$RUNNER_TEMP/hosting-build.log"
+          install -d -m 700 "$RUNNER_TEMP/hosting-node-compile"
+          export NODE_COMPILE_CACHE="$RUNNER_TEMP/hosting-node-compile"
+          TIMEFORMAT='HOSTING_PHASE_ASTRO_SECONDS=%3R'
+          time pnpm run build-git 2>&1 | tee "$RUNNER_TEMP/hosting-build.log"
       - name: Verify fresh data and retain referenced cached images
         run: python3 scripts/hosting/persistent_cache.py verify-build "$RUNNER_TEMP/hosting-build.log"
-      - name: Validate SSR and package full release
+      - name: Validate Astro entrypoints
+        run: |
+          test -s source/dist/client/index.html
+          test -s source/dist/server/entry.mjs
+          node --check source/dist/server/entry.mjs
+      - name: Package and validate full release
+        if: inputs.skip_package != true
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
         run: |
-          node --check source/dist/server/entry.mjs
-          python3 scripts/hosting/with-hosting-env.py prepare.py package
+          TIMEFORMAT='HOSTING_PHASE_PACKAGE_SECONDS=%3R'
+          time python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
       - name: Save verified private incremental cache
         env:
@@ -155,7 +178,10 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py upload
+        shell: bash
+        run: |
+          TIMEFORMAT='HOSTING_PHASE_ARCHIVE_FTPS_SECONDS=%3R'
+          time python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py upload
       - name: Activate verified release through WordPress PHP
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         env:
@@ -171,4 +197,4 @@ jobs:
         if: always()
         run: |
           rm -f source/.env source/upload/escvn.zip "$RUNNER_TEMP/hosting-build.log"
-          rm -rf source/.cache
+          rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile"
