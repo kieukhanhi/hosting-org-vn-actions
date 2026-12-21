@@ -29,3 +29,50 @@ Giá trị `WC_URL` phải khớp chính xác WordPress quản trị. Chỉ `WC_
 5. Nếu build PASS nhưng public smoke không PASS, kiểm tra Node.js app/restart và cache tại DirectAdmin. Cấu hình khởi động hiện hữu của hosting cần chỉ tới server/entry.mjs. Workflow không tự thay đổi cấu hình hosting hoặc khởi động lại service chưa được xác minh.
 
 Các workflow ESC trước kia được lưu nguyên vẹn dưới legacy-esc-workflows, không còn được GitHub chạy. Không dùng repo Build Hub ESC cũ. Mini Build/Direct Worker ESC chưa được kích hoạt trên website mới.
+
+
+## Persistent incremental cache (hosting.org.vn only)
+
+Set the following **dotenv** entries in the existing repository secret `ENV_FILE`.
+Keep the rest of the secret unchanged; do not paste it into workflow logs.
+
+```dotenv
+cacheAll=false
+cachePage=true
+cacheProduct=true
+cacheTablePress=true
+cacheRedirect=true
+cacheMenu=true
+cacheProductCategory=true
+```
+
+The workflow exports only these seven validated booleans; explicit false is honored.
+Missing individual flags default to true and cacheAll defaults to false. Legacy
+`cacheKey: 'true'` YAML lines are recognized for migration, but dotenv is recommended.
+Conflicting or invalid values and cacheAll=true fail validation; the latter bypasses
+WordPress change checks and is unsafe for publishing fresh content.
+
+The first build fetches the full WordPress dataset. Subsequent builds restore the
+authenticated private snapshot, then fetch WordPress deltas with the existing Astro
+loaders. Changes to source revision or normalized ENV_FILE invalidate the snapshot.
+The cache contains only approved raw/processed JSON, the category version marker
+and generated images; never .env, credentials, dist, node_modules, or data.json.
+It is stored via certificate-verified FTPS in
+`/domains/webnew.hosting.org.vn/.hosting-incremental-cache-v1/` (mode 700, bundle
+mode 600), outside public_html; it is **not** a GitHub Actions cache or artifact.
+No other website is accessed. The existing FTPS account must permit this directory.
+
+A missing, incompatible, damaged, or inaccessible snapshot triggers a fresh build.
+A stale WordPress API fallback prevents save/publish, rather than acknowledging
+unsynchronized changes. The workflow preserves cached generated images referenced
+by reused processed data and checks the packaged build before saving the cache.
+The private cache is saved and verified before any public deployment; a failed save
+blocks deployment, keeping pending WordPress change logs available. Build-only runs
+also save the private cache, but never deploy the website. Transfers use staged,
+checksum-verified replacement and preserve the previous snapshot on failed promotion.
+
+Use manual workflow dispatch with `deploy=false` and `refresh_cache=true` for an
+explicit cold build without publishing. Normal WordPress builds use the incremental
+cache. Check `HOSTING_CACHE_FLAGS`, `HOSTING_CACHE_RESTORE=HIT/MISS`,
+`HOSTING_CACHE_IMAGES=PASS`, and `HOSTING_CACHE_SAVE=PASS` in the build log.
+A successful first build must precede a meaningful warm-cache timing comparison.
