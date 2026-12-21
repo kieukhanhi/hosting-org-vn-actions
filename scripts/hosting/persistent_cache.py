@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Private, authenticated incremental cache for the hosting.org.vn build only."""
+from __future__ import annotations
+import ftplib
+import hashlib
+import hmac
+import importlib.util
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import uuid
+import zipfile
+
+FLAGS = ("cacheAll", "cachePage", "cacheProduct", "cacheTablePress",
+         "cacheRedirect", "cacheMenu", "cacheProductCategory")
+RAW = {"pages.json", "pages-processed.json", "info.json", "products.json",
+       "products-processed.json", "tablepress.json", "tablepress-processed.json",
+       "icons.json", "menus.json", "redirects.json", "product-categories.json",
+       "product-categories.version"}
+IMAGE_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".svg", ".ico"}
+PRIVATE = "/domains/webnew.hosting.org.vn/.hosting-incremental-cache-v1"
+CURRENT = "current.bundle"
+PREVIOUS = "previous.bundle"
+MAX_ARCHIVE = 512 * 1024 * 1024
+MAX_EXPANDED = 2 * 1024 * 1024 * 1024
+MAX_FILES = 100000
+HEADER = 65
+SOURCE = Path("source")
+SCHEMA = 1
+
+
+def flags(raw: str) -> dict[str, str]:
+    result = {}
+    legacy = False
+    pattern = re.compile(r"^\s*(?:export\s+)?(" + "|".join(FLAGS) + r")\s*([=:])\s*(.*?)\s*$")
+    for line in raw.splitlines():
+        match = pattern.match(line)
+        if not match:
+            continue
+        key, separator, value = match.groups()
+        parsed = re.fullmatch(r"""(?:"(true|false)"|'(true|false)'|(true|false))(?:\s+#.*)?""", value, re.I)
+        if not parsed:
+            raise ValueError("Invalid boolean for " + key)
+        value = next(v for v in parsed.groups() if v is not None).lower()
+        if key in result and result[key] != value:
+            raise ValueError("Conflicting values for " + key)
+        result[key] = value
+        legacy |= separator == ":"
+    if legacy:
+        print("::notice::Legacy cache YAML entries recognized; use dotenv key=true instead.")
+    values = {key: result.get(key, "false" if key == "cacheAll" else "true") for key in FLAGS}
+    if values["cacheAll"] != "false":
+        raise ValueError("cacheAll must be false: WordPress changes must always be checked")
+    return values
+
+
+def configure() -> None:
+    values = flags((SOURCE / ".env").read_text(encoding="utf-8"))
+    with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+        for key, value in values.items():
+            out.write(f"{key}={value}\n")
+    print("HOSTING_CACHE_FLAGS " + " ".join(f"{k}={v}" for k, v in values.items()))
+
+
+def allowed(name: str) -> bool:
+    path = PurePosixPath(name)
+    if (path.is_absolute() or path.as_posix() != name or "\\" in name or
+            any(p in ("", ".", "..") or p.startswith(".") for p in path.parts)):
+        return False
+    if len(path.parts) == 1:
+        return name in RAW
+    return (path.parts[0] == "images" and path.suffix.lower() in IMAGE_SUFFIXES)
+
+
+def identity() -> tuple[bytes, dict]:
+    # Derive separate HMAC domains; never store/log the token or dotenv.
+    token = os.environ["SOURCE_REPO_PAT"].encode()
+    if len(token) < 20:
+        raise ValueError("Missing cache authentication key")
+    key = hmac.digest(token, b"hosting-org-vn-private-cache-v1", "sha256")
+    sha = os.environ["ESC_DEPLOY_COMMIT"]
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Invalid source revision")
+    env = (SOURCE / ".env").read_bytes()
+    return key, {"schema": SCHEMA, "source": sha,
+                 "environment": hmac.new(key, b"env\x00" + env, "sha256").hexdigest(),
+                 "origin": "https://admin.hosting.org.vn",
+                 "frontend": "https://webnew.hosting.org.vn"}
+
+
+def files(root: Path):
+    if root.is_symlink():
+        raise ValueError("Unsafe cache root")
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Unsafe cache symlink")
+        if path.is_file() and allowed(path.relative_to(root).as_posix()):
+            yield path
+
+
+def mac_payload(path: Path, key: bytes) -> bytes:
+    digest = hmac.new(key, b"bundle\x00", "sha256")
+    with path.open("rb") as f:
+        f.seek(HEADER)
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest().encode()
+
+
+def create_bundle(root: Path, bundle: Path, key: bytes, context: dict) -> int:
+    entries = list(files(root))
+    if not entries or len(entries) > MAX_FILES:
+        raise ValueError("Empty or oversized cache")
+    if sum(p.stat().st_size for p in entries) > MAX_EXPANDED:
+        raise ValueError("Cache exceeds size limit")
+    with bundle.open("wb") as f:
+        f.write(b"0" * 64 + b"\n")
+        with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
+            z.writestr("manifest.json", json.dumps(context, sort_keys=True))
+            for p in entries:
+                z.write(p, p.relative_to(root).as_posix())
+    if bundle.stat().st_size > MAX_ARCHIVE:
+        raise ValueError("Cache bundle exceeds size limit")
+    digest = mac_payload(bundle, key)
+    with bundle.open("r+b") as f:
+        f.write(digest)
+    return len(entries)
+
+
+def restore_bundle(bundle: Path, root: Path, key: bytes, context: dict) -> int:
+    if bundle.stat().st_size > MAX_ARCHIVE:
+        raise ValueError("Cache bundle exceeds size limit")
+    with bundle.open("rb") as f:
+        header = f.read(HEADER)
+    if len(header) != HEADER or not hmac.compare_digest(header, mac_payload(bundle, key) + b"\n"):
+        raise ValueError("Cache authentication failed")
+    with zipfile.ZipFile(bundle) as z:
+        entries = z.infolist()
+        names = [e.filename for e in entries]
+        if (len(names) != len(set(names)) or len(names) > MAX_FILES + 1 or
+                sum(e.file_size for e in entries) > MAX_EXPANDED):
+            raise ValueError("Invalid cache index")
+        if "manifest.json" not in names or json.loads(z.read("manifest.json")) != context:
+            raise ValueError("Cache context changed")
+        for e in entries:
+            if e.filename == "manifest.json":
+                continue
+            if not allowed(e.filename) or e.is_dir() or stat.S_ISLNK(e.external_attr >> 16):
+                raise ValueError("Unexpected cache entry")
+        # Only expose the restored snapshot after ALL entries passed validation.
+        with tempfile.TemporaryDirectory(prefix=".cache-restore-", dir=root.parent) as tmp:
+            staging = Path(tmp) / "cache"
+            staging.mkdir()
+            for e in entries:
+                if e.filename == "manifest.json":
+                    continue
+                dest = staging / e.filename
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(e) as src, dest.open("xb") as out:
+                    shutil.copyfileobj(src, out)
+            if root.exists() or root.is_symlink():
+                raise ValueError("Expected clean cache destination")
+            staging.rename(root)
+    return len(entries) - 1
+
+
+def connection():
+    spec = importlib.util.spec_from_file_location("hosting_ftps", Path(__file__).with_name("esc-ftps-upload.py"))
+    transport = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(transport)
+    return transport.connect()
+
+
+def private_directory(ftp, create: bool) -> None:
+    try:
+        ftp.cwd(PRIVATE)
+    except ftplib.error_perm:
+        if not create:
+            raise
+        ftp.mkd(PRIVATE)
+        ftp.cwd(PRIVATE)
+    # Fixed sibling of public_html, not a web-accessible directory.
+    # Fail closed if the FTPS account cannot enforce private permissions.
+    ftp.sendcmd("SITE CHMOD 700 " + PRIVATE)
+
+
+def remote_size(ftp, name: str) -> int:
+    try:
+        return int(ftp.size(name) or 0)
+    except ftplib.error_perm as ex:
+        if str(ex).startswith("550"):
+            return 0
+        raise
+
+
+def get_bundle(ftp, name: str, dest: Path) -> None:
+    expected = remote_size(ftp, name)
+    if not 0 < expected <= MAX_ARCHIVE:
+        raise ValueError("Cache absent or oversized")
+    with dest.open("wb") as out:
+        def write(data):
+            if out.tell() + len(data) > MAX_ARCHIVE:
+                raise ValueError("Remote cache exceeds size limit")
+            out.write(data)
+        ftp.retrbinary("RETR " + name, write, blocksize=262144)
+    if dest.stat().st_size != expected:
+        raise ValueError("Cache transfer mismatch")
+
+
+def file_hash(p: Path) -> str:
+    with p.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def publish(ftp, bundle: Path) -> None:
+    stage = "incoming-" + uuid.uuid4().hex + ".bundle"
+    moved = False
+    try:
+        with bundle.open("rb") as f:
+            ftp.storbinary("STOR " + stage, f, blocksize=262144)
+        ftp.sendcmd("SITE CHMOD 600 " + stage)
+        if remote_size(ftp, stage) != bundle.stat().st_size:
+            raise ValueError("Cache transfer size mismatch")
+        digest = hashlib.sha256()
+        ftp.retrbinary("RETR " + stage, digest.update, blocksize=262144)
+        if not hmac.compare_digest(digest.hexdigest(), file_hash(bundle)):
+            raise ValueError("Cache transfer checksum mismatch")
+        try:
+            # Atomic replacement on servers supporting overwrite by rename.
+            ftp.rename(stage, CURRENT)
+        except ftplib.error_perm:
+            if not remote_size(ftp, CURRENT):
+                raise
+            if remote_size(ftp, PREVIOUS):
+                ftp.delete(PREVIOUS)
+            ftp.rename(CURRENT, PREVIOUS)
+            moved = True
+            ftp.rename(stage, CURRENT)
+        if moved:
+            try:
+                ftp.delete(PREVIOUS)
+            except ftplib.all_errors:
+                print("::notice::Private cache backup retained")
+    except BaseException:
+        if moved:
+            try:
+                if not remote_size(ftp, CURRENT):
+                    ftp.rename(PREVIOUS, CURRENT)
+            except ftplib.all_errors:
+                # Restore also accepts PREVIOUS if CURRENT is absent.
+                print("::warning::Previous private snapshot retained")
+        raise
+    finally:
+        try:
+            if remote_size(ftp, stage):
+                ftp.delete(stage)
+        except ftplib.all_errors:
+            pass
+
+
+def transfer(mode: str) -> None:
+    root = SOURCE / ".cache"
+    key, context = identity()
+    ftp = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="hosting-cache-") as tmp:
+            bundle = Path(tmp) / "snapshot.bundle"
+            if mode == "save":
+                count = create_bundle(root, bundle, key, context)
+            ftp = connection()
+            private_directory(ftp, create=mode == "save")
+            if mode == "restore":
+                name = CURRENT if remote_size(ftp, CURRENT) else PREVIOUS
+                get_bundle(ftp, name, bundle)
+                count = restore_bundle(bundle, root, key, context)
+                print(f"HOSTING_CACHE_RESTORE=HIT files={count} bytes={bundle.stat().st_size}")
+            else:
+                publish(ftp, bundle)
+                print(f"HOSTING_CACHE_SAVE=PASS files={count} bytes={bundle.stat().st_size}")
+    except (ValueError, RuntimeError, KeyError, zipfile.BadZipFile, *ftplib.all_errors) as exc:
+        if mode == "restore":
+            print("HOSTING_CACHE_RESTORE=MISS reason=" + type(exc).__name__ + " (fresh WordPress fetch)")
+        else:
+            raise RuntimeError("Private cache save failed: " + type(exc).__name__) from None
+    finally:
+        if ftp:
+            try:
+                ftp.quit()
+            except ftplib.all_errors:
+                ftp.close()
+
+
+# Detect existing stale-fallback contracts without changing preview/runtime behavior.
+STALE = re.compile(r"giữ [^\n]*(?:cache cũ|redirects\.json cũ)|"
+                   r"rebuild từ raw Product cache cũ|dùng cache/fallback|"
+                   r"source[=: ]+stale-cache", re.IGNORECASE)
+
+
+def verify_build(log: Path) -> None:
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        if any(STALE.search(line) for line in stream):
+            raise ValueError("WordPress delta fetch used stale fallback; retry before saving or deploying")
+    # A processed-cache hit may not process/copy its referenced images again.
+    # Restore only missing image files; never overwrite newly generated assets.
+    root = SOURCE / ".cache"
+    images = SOURCE / "dist/client/images"
+    count = 0
+    for path in files(root):
+        relative = path.relative_to(root)
+        if relative.parts[0] != "images":
+            continue
+        dest = images.joinpath(*relative.parts[1:])
+        if not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+            count += 1
+    print(f"HOSTING_CACHE_IMAGES=PASS restored_missing={count}")
+
+
+def main() -> None:
+    mode = sys.argv[1]
+    if mode == "configure":
+        configure()
+    elif mode in ("restore", "save"):
+        transfer(mode)
+    elif mode == "verify-build":
+        verify_build(Path(sys.argv[2]))
+    else:
+        raise ValueError("Invalid cache command")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, KeyError) as exc:
+        print("::error::" + str(exc), file=sys.stderr)
+        sys.exit(1)

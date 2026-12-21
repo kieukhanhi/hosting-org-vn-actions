@@ -26,6 +26,7 @@ ALLOWED = {
     ("esc-signed-unzip.py", "check"), ("esc-signed-unzip.py", "unpack"),
     ("esc-ftps-upload.py", "probe"), ("esc-ftps-upload.py", "upload"),
     ("esc-runtime-env-ftps.py",), ("bootstrap.py",),
+    ("persistent_cache.py", "restore"), ("persistent_cache.py", "save"),
 }
 
 
