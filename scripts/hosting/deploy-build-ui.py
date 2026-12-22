@@ -51,8 +51,9 @@ def promote(ftp, old: dict, new: dict, verify) -> None:
         # Fails closed if someone changed production after the expected base.
         for name in FILES:
             dest = LIVE + name
-            if b.remote_sha(ftp, dest) not in (sha(old[name]), sha(new[name])):
-                raise RuntimeError("Installed status source differs from expected predecessor")
+            installed_sha = b.remote_sha(ftp, dest)
+            if installed_sha not in (sha(old[name]), sha(new[name])):
+                raise RuntimeError("Installed status source differs: " + Path(name).name + " sha256=" + installed_sha)
         for name in FILES:
             dest = LIVE + name
             if b.remote_sha(ftp, dest) == sha(new[name]):
