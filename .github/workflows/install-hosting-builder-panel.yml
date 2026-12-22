@@ -1,0 +1,57 @@
+name: Install verified Hosting Visual Builder panel
+on:
+  push:
+    branches: [main]
+    paths: ['releases/hosting-builder-panel.json']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact panel release request
+        id: request
+        run: |
+          python3 - <<'PY'
+          import os,json,re
+          r=json.load(open('releases/hosting-builder-panel.json'))
+          if set(r)!={'head','qa_run'} or not re.fullmatch(r'[a-f0-9]{40}',r['head']) or type(r['qa_run']) is not int:raise SystemExit('Invalid release')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out: print('head='+r['head'],file=out)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.head }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend-panel
+          persist-credentials: false
+          sparse-checkout: wp-content/plugins/esc-visual-builder
+      - name: Verify tested source, panel contract and rollback
+        run: |
+          set -euo pipefail
+          root=backend-panel/wp-content/plugins/esc-visual-builder
+          php -l "$root/esc-visual-builder.php"
+          for f in "$root"/includes/*.php; do php -l "$f" || exit 1; done
+          php "$root/tests/panel-parity.test.php"
+          php "$root/tests/panel-render.test.php" > "$RUNNER_TEMP/hosting-builder-panel.html"
+          python3 scripts/hosting/test_live_port_release.py
+          python3 -m py_compile scripts/hosting/deploy-builder-panel.py
+      - name: Scoped atomic panel installation, private backup and signed readback
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/with-hosting-env.py deploy-builder-panel.py
