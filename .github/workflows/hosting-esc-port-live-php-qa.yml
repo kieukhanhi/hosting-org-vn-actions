@@ -29,9 +29,7 @@ jobs:
             tests
             wp-content/plugins/github-trigger
             wp-content/plugins/esc-visual-builder
-            wp-content/plugins/esc-table/esc-table.php
-            wp-content/plugins/esc-table/controllers/controller-admin_ajax.php
-            wp-content/plugins/esc-table/includes/esc-mini-dependency-contracts.php
+            wp-content/plugins/esc-table
             wp-content/mu-plugins/tests/esc-mini-dependency-contracts.php
             wp-content/themes/vibe-code-theme/inc/tablepress/index.php
             wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
