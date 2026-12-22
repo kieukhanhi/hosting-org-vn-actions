@@ -1,0 +1,75 @@
+name: Diagnose Hosting WebP image proxy
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-image-diagnostic.json']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare public image, original file and PHP resize endpoint
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, urllib.error,json,time
+          file='wp-content/uploads/2026/11/banner_ESC_bo_3_ten_mien_1280x200.webp'
+          sources={
+           'original':'https://admin.hosting.org.vn/'+file,
+           'php_resize':'https://admin.hosting.org.vn/esc-tool/image.php?'+urllib.parse.urlencode({'w':1024,'path':file}),
+           'astro_proxy':'https://webnew.hosting.org.vn/api/images/'+file,
+           'public_url':'https://webnew.hosting.org.vn/'+file,
+          }
+          for name,url in sources.items():
+              try:
+                  req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Hosting-Image-QA'})
+                  try:f=urllib.request.urlopen(req,timeout=25)
+                  except urllib.error.HTTPError as e:f=e
+                  with f:
+                      b=f.read(80)
+                      ct=f.headers.get('Content-Type','')
+                      result={'name':name,'status':f.status,'type':ct,'webp_signature':b[:4]==b'RIFF' and b[8:12]==b'WEBP','length':f.headers.get('Content-Length'),'proxy':f.headers.get('X-Powered-By'),'exec_ms':f.headers.get('X-Exec-Time')}
+                      if f.status>=400 and b.strip() in [b'Image processing failed',b'Internal Server Error',b'Image Not Found',b'Image not found']:result['body']=b.decode()
+                      print('HOSTING_IMAGE_PROBE',json.dumps(result),flush=True)
+              except Exception as e:print('HOSTING_IMAGE_PROBE',json.dumps({'name':name,'error':type(e).__name__}),flush=True)
+          PY
+      - name: Read only relevant image processing error signatures
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          PYTHONPATH=scripts/hosting python3 - <<'PY'
+          import bootstrap as b,os,importlib.util,re
+          spec=importlib.util.spec_from_file_location('hostenv','scripts/hosting/with-hosting-env.py')
+          hostenv=importlib.util.module_from_spec(spec);spec.loader.exec_module(hostenv)
+          os.environ['ENV_FILE']=hostenv.normalize(os.environ['ENV_FILE'],os.environ['HOSTING_WP_ORIGIN'],os.environ['ASTRO_FTP_TARGET'])
+          ftp=b.transport.connect()
+          root='/domains/admin.hosting.org.vn'
+          candidates=['/public_html/esc-tool/error_log','/public_html/error_log','/logs/error.log']
+          try:
+              for rel in candidates:
+                  path=root+rel
+                  if not b.exists(ftp,path):continue
+                  size=ftp.size(path) or 0
+                  data=bytearray()
+                  ftp.retrbinary('RETR '+path,data.extend,rest=max(0,size-262144))
+                  matches=[]
+                  for raw in data.decode(errors='replace').splitlines():
+                    if 'image.php' not in raw.lower() and 'imagick processing error' not in raw.lower():continue
+                    date=re.search(r'\[[^\]]{1,60}\]',raw)
+                    for label,pattern in [('IMAGICK_CLASS_MISSING',r'Class ["\']?Imagick["\']? not found'),('WEBP_CODEC_MISSING',r'no decode delegate|no encode delegate|not authorized|unable to set image format'),('MEMORY_LIMIT',r'Allowed memory size|cache resources exhausted'),('IMAGE_PROCESSING_EXCEPTION',r'Imagick Processing Error')]:
+                       if re.search(pattern,raw,re.I):matches.append({'signature':label,'time':date.group(0) if date else None})
+                  print('HOSTING_IMAGE_LOG',rel,'matches',matches[-5:])
+          finally:ftp.close()
+          PY
