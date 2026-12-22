@@ -1,0 +1,66 @@
+name: Configure Hosting Visual Builder origin
+on:
+  push:
+    branches: [main]
+    paths: ['releases/hosting-builder-origin.json']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release request
+        id: request
+        run: |
+          python3 - <<'PY'
+          import json,re,os
+          r=json.load(open("releases/hosting-builder-origin.json"))
+          if set(r)!={"head"} or not re.fullmatch("[0-9a-f]{40}",r["head"]):raise SystemExit("Invalid release")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:print("head="+r["head"],file=out)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: cebf312436283ec2c806bff667a28e81bb267d8a
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: builder-old
+          persist-credentials: false
+          sparse-checkout: unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.head }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: builder-new
+          persist-credentials: false
+          sparse-checkout: |
+            unzip-v2.php
+            wp-content/mu-plugins/esc-hosting-builder-origin.php
+          sparse-checkout-cone-mode: false
+      - name: Test exact origin, PHP syntax and installer rollback
+        run: |
+          php -l builder-new/unzip-v2.php
+          php -l builder-new/wp-content/mu-plugins/esc-hosting-builder-origin.php
+          php -r 'define("ABSPATH", __DIR__); require "builder-new/wp-content/mu-plugins/esc-hosting-builder-origin.php"; if (ESC_VISUAL_BUILDER_ASTRO_URL !== "https://webnew.hosting.org.vn") exit(1);'
+          python3 scripts/hosting/test_live_port_release.py
+          python3 -m py_compile scripts/hosting/deploy-builder-origin.py
+      - name: Install scoped Builder config and verify actual WordPress origins
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/with-hosting-env.py deploy-builder-origin.py
