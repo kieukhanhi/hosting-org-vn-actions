@@ -31,10 +31,25 @@ class ParallelBuildTest(unittest.TestCase):
         # The FTPS preflight begins only after the pointer session has ended.
         self.assertIn("esc-signed-unzip.py check",s)
         self.assertIn("esc-ftps-upload.py probe",f)
-        for body in (s,f):
-            self.assertIn("github.event_name == 'repository_dispatch'",body)
-            self.assertIn("inputs.deploy == true",body)
-            self.assertIn("github.event_name == 'push'",body)
+        # Signed check also supplies the Live Build epoch to manual build-only runs.
+        # The unrelated FTPS probe remains conditional on deploy/push as before.
+        self.assertNotIn("if: ", s)
+        self.assertIn("github.event_name == 'repository_dispatch'",f)
+        self.assertIn("inputs.deploy == true",f)
+        self.assertIn("github.event_name == 'push'",f)
+        _, build = step("Build Astro with incremental WordPress data")
+        self.assertIn('test -s "$HOSTING_LIVE_PREFLIGHT"',build)
+
+    def test_only_exact_verified_baseline_can_migrate_cache(self):
+        _, pointer=step("Read exact private GitHub cache pointer")
+        _, decrypt=step("Authenticate and decrypt incremental snapshot")
+        old="f402b3b253550278cad2620b7245a5c982d34e32"
+        new="d16898dbb5a1f896e29fb7de68777acc0c4be503"
+        self.assertIn(new,pointer)
+        self.assertIn(old,pointer)
+        self.assertIn(new,decrypt)
+        self.assertIn(old,decrypt)
+        self.assertIn('rm -f "$RUNNER_TEMP/hosting-cache-v3/restored.pointer"',decrypt)
 
     def test_refresh_skips_cache_lookup_but_always_joins_background_step(self):
         _, p = step("Read exact private GitHub cache pointer")
