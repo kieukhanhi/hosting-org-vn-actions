@@ -1,0 +1,46 @@
+name: Hosting Builder panel parity QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-builder-panel-qa.json']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin candidate
+        id: request
+        run: |
+          python3 - <<'PY'
+          import os,json,re
+          r=json.load(open('requests/hosting-builder-panel-qa.json'))
+          if set(r)!={'head','attempt'} or not re.fullmatch(r'[a-f0-9]{40}',r['head']): raise SystemExit('Invalid candidate')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:print('head='+r['head'],file=out)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.head }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: wp-content/plugins/esc-visual-builder
+      - name: Verify source PHP and panel contracts
+        run: |
+          set -euo pipefail
+          root=backend/wp-content/plugins/esc-visual-builder
+          php -l "$root/esc-visual-builder.php"
+          for f in "$root"/includes/*.php; do php -l "$f" || exit 1; done
+          php "$root/tests/panel-parity.test.php"
+          php "$root/tests/panel-render.test.php" > "$RUNNER_TEMP/hosting-builder-panel.html"
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hosting-builder-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/hosting-builder-browser/node_modules/.bin/playwright" install chromium
+      - name: Exercise actual rendered inspector without CMS writes
+        run: PLAYWRIGHT_PACKAGE="$RUNNER_TEMP/hosting-builder-browser/node_modules/playwright" node backend/wp-content/plugins/esc-visual-builder/tests/panel-parity.browser.cjs "$RUNNER_TEMP/hosting-builder-panel.html"
