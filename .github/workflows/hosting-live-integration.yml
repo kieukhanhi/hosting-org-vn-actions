@@ -1,0 +1,183 @@
+name: Hosting Live Build private integration
+on:
+  push:
+    branches: [staging/hosting-live-build]
+    paths: ['.github/workflows/hosting-live-integration.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-live-build-staging
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build and package staging only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+      ZIP_PATH: source/upload/escvn.zip
+    steps:
+      - name: Check WordPress request identity
+        env:
+          EVENT: ${{ github.event_name }}
+          SKIP_PACKAGE: ${{ inputs.skip_package }}
+          DEPLOY_REQUESTED: ${{ inputs.deploy }}
+          REQUEST_ID: ${{ github.event.client_payload.request_id }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == repository_dispatch ]]; then
+            [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::Invalid WordPress request ID"; exit 1; }
+          fi
+          if [[ "$SKIP_PACKAGE" == true && ( "$EVENT" != workflow_dispatch || "$DEPLOY_REQUESTED" == true ) ]]; then
+            echo "::error::skip_package is only valid for a manual build without deployment"
+            exit 1
+          fi
+          missing=0
+          test -n "$SOURCE_REPO_PAT" || { echo "::error::Missing SOURCE_REPO_PAT"; missing=1; }
+          test -n "$ENV_FILE" || { echo "::error::Missing ENV_FILE"; missing=1; }
+          [[ "$missing" == 0 ]] || exit 1
+          [[ "$HOSTING_WP_ORIGIN" == https://admin.hosting.org.vn ]] || { echo "::error::Unexpected WordPress origin"; exit 1; }
+      - name: Checkout hosting Actions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout only hosting Astro source
+        uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: 79185b9e8ad78943b288542c79946292d8efefcc
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: source
+          persist-credentials: false
+      - name: Pin source revision
+        working-directory: source
+        run: |
+          echo "ESC_DEPLOY_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Validate and write private build environment
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/with-hosting-env.py prepare.py prepare
+      - name: Load cache flags from private ENV_FILE
+        run: python3 scripts/hosting/persistent_cache.py configure
+      # These checks are read-only. Keep both mandatory before Astro/any deploy,
+      # but overlap independent network I/O with dependency/cache preparation.
+      - name: Preflight signed WordPress target
+        id: signed_preflight
+        background: true
+        timeout-minutes: 2
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
+      - name: Read exact private GitHub cache pointer
+        id: cache_pointer
+        background: true
+        env:
+          REFRESH_CACHE: ${{ inputs.refresh_cache == true }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if [[ "$REFRESH_CACHE" == true ]]; then
+            echo "cache_key=" >> "$GITHUB_OUTPUT"
+            echo "HOSTING_CACHE_POINTER=SKIP explicit refresh"
+            exit 0
+          fi
+          if ! timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer; then
+            rm -f "$RUNNER_TEMP/hosting-cache-v3/restore.pointer"
+            echo "HOSTING_CACHE_POINTER=MISS (bounded FTPS lookup failed)"
+            echo "cache_key=" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install locked dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          TIMEFORMAT='HOSTING_PHASE_DEPENDENCIES_SECONDS=%3R'
+          time pnpm install --frozen-lockfile --prefer-offline
+      - name: Wait for exact cache pointer
+        wait: cache_pointer
+      - name: Restore encrypted snapshot from GitHub Actions
+        id: encrypted_restore
+        if: steps.cache_pointer.outputs.cache_key != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ${{ runner.temp }}/hosting-cache-v3/snapshot.enc
+          key: ${{ steps.cache_pointer.outputs.cache_key }}
+      - name: Authenticate and decrypt incremental snapshot
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          EXACT_HIT: ${{ steps.encrypted_restore.outputs.cache-hit }}
+        timeout-minutes: 3
+        run: |
+          if [[ "$EXACT_HIT" != true ]]; then
+            rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
+          fi
+          python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
+      - name: Wait for production preflight before Astro
+        wait-all:
+      # Signed inventory is read-only and the receiver still verifies every
+      # reused byte. Prefetch under the same production concurrency lock.
+      - name: Build Astro with incremental WordPress data
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null "$RUNNER_TEMP/hosting-build.log"
+          install -d -m 700 "$RUNNER_TEMP/hosting-node-compile"
+          export NODE_COMPILE_CACHE="$RUNNER_TEMP/hosting-node-compile"
+          export HOSTING_LIVE_PREFLIGHT="$RUNNER_TEMP/hosting-live-preflight.json"
+          test -s "$HOSTING_LIVE_PREFLIGHT"
+          TIMEFORMAT='HOSTING_PHASE_ASTRO_SECONDS=%3R'
+          time pnpm run build-git 2>&1 | tee "$RUNNER_TEMP/hosting-build.log"
+      - name: Verify fresh data and retain referenced cached images
+        run: python3 scripts/hosting/persistent_cache.py verify-build "$RUNNER_TEMP/hosting-build.log"
+      - name: Validate Astro entrypoints
+        run: |
+          test -s source/dist/client/index.html
+          test -s source/dist/server/entry.mjs
+          node --check source/dist/server/entry.mjs
+      - name: Package and validate full release
+        if: inputs.skip_package != true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: |
+          TIMEFORMAT='HOSTING_PHASE_PACKAGE_SECONDS=%3R'
+          time python3 scripts/hosting/with-hosting-env.py prepare.py package
+          echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify live manifest and private renderer
+        working-directory: source
+        run: node scripts/hosting-live-integration.mjs
+      - name: Remove environment, ZIP and private cache
+        if: always()
+        run: |
+          rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
+          rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile" "$RUNNER_TEMP/hosting-cache-v3"
+          rm -f "$RUNNER_TEMP/hosting-delta-inventory-v1.json"
+
+
