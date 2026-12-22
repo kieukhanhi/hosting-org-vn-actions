@@ -152,6 +152,11 @@ jobs:
               echo "cache_source=d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" >> "$GITHUB_OUTPUT"
               echo "HOSTING_CACHE_MIGRATION=VERIFIED_HEADER_BASELINE"
             fi
+          elif [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "d432079b22ba0bef030906e01a7e92258d5d2820" ]]; then
+            if ESC_DEPLOY_COMMIT=17481c0613576fcfb7672dade1876669ba276c19 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer && [[ -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" ]]; then
+              echo "cache_source=17481c0613576fcfb7672dade1876669ba276c19" >> "$GITHUB_OUTPUT"
+              echo "HOSTING_CACHE_MIGRATION=VERIFIED_NESTED_BUILDER_BASELINE"
+            fi
           fi
       - uses: pnpm/action-setup@v4
         with:
@@ -206,7 +211,7 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
           if [[ -n "$CACHE_SOURCE" ]]; then
-            [[ ( "$CACHE_SOURCE" == 9ce35721680299e767665aca7cb807474eb6d5ab && "$ESC_DEPLOY_COMMIT" == "39b7a3596c631beee71d866cab53311db43b3427" ) || ( "$CACHE_SOURCE" == "39b7a3596c631beee71d866cab53311db43b3427" && "$ESC_DEPLOY_COMMIT" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" ) || ( "$CACHE_SOURCE" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" && "$ESC_DEPLOY_COMMIT" == "17481c0613576fcfb7672dade1876669ba276c19" ) ]] || exit 1
+            [[ ( "$CACHE_SOURCE" == 9ce35721680299e767665aca7cb807474eb6d5ab && "$ESC_DEPLOY_COMMIT" == "39b7a3596c631beee71d866cab53311db43b3427" ) || ( "$CACHE_SOURCE" == "39b7a3596c631beee71d866cab53311db43b3427" && "$ESC_DEPLOY_COMMIT" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" ) || ( "$CACHE_SOURCE" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" && "$ESC_DEPLOY_COMMIT" == "17481c0613576fcfb7672dade1876669ba276c19" ) || ( "$CACHE_SOURCE" == "17481c0613576fcfb7672dade1876669ba276c19" && "$ESC_DEPLOY_COMMIT" == "d432079b22ba0bef030906e01a7e92258d5d2820" ) ]] || exit 1
             ESC_DEPLOY_COMMIT="$CACHE_SOURCE" python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
             # New source owns its own independently fingerprinted and verified
             # cache bundle; never publish a pointer under the old source identity.
@@ -276,6 +281,84 @@ jobs:
         if: github.event_name == 'push' && env.ESC_DEPLOY_COMMIT == '17481c0613576fcfb7672dade1876669ba276c19'
         working-directory: source
         run: pnpm exec vitest run src/lib/wordpress/builderHeaderNavLock.test.ts
+      - name: Validate nested Builder preview using actual private snapshots and isolated WP contract
+        if: github.event_name == 'push' && env.ESC_DEPLOY_COMMIT == 'd432079b22ba0bef030906e01a7e92258d5d2820'
+        timeout-minutes: 5
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/hosting-nested-preview-mock.mjs" <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const project=process.env.HOSTING_NESTED_QA_PROJECT;
+          const raw=JSON.parse(fs.readFileSync(path.join(project,'.cache/tablepress.json'),'utf8'));
+          const page=JSON.parse(fs.readFileSync(path.join(project,'dist/client/data/page-default.json'),'utf8'));
+          const root=raw.find(t=>t.id==='home_00');
+          const id=root.items[0]['shortcode-1'];
+          const child=raw.find(t=>t.id===id);
+          if(!child||!child.items.length)throw Error('Nested source unavailable');
+          const rows=structuredClone(child.items);
+          const vp='a'.repeat(64),vc='b'.repeat(64);
+          let childLoads=0;
+          const realFetch=globalThis.fetch;
+          globalThis.fetch=async(input,init)=>{
+            const u=new URL(typeof input==='string'||input instanceof URL?input:input.url);
+            if(u.origin!=='https://admin.hosting.org.vn'||!u.pathname.startsWith('/wp-json/esc-builder/v1/'))return realFetch(input,init);
+            const payload=JSON.parse(String(init?.body||'{}'));
+            if(payload.page_id!==page.id||payload.ticket!=='c'.repeat(64))return new Response('',{status:403});
+            const route=u.pathname.split('/').at(-1);
+            let out;
+            if(route==='verify')out={page_id:page.id,slug:'',parent_origin:'https://admin.hosting.org.vn'};
+            else if(route==='page-state')out={page_id:page.id,page_version:'d'.repeat(64),tables:[
+              {id:root.id,version:vp,exists:true,nested:false},{id,version:vc,exists:true,nested:true}],editable:{[id]:{text:['domain','subprice'],images:[],section_title:false,section_description:false,editor_mode:'columns'}}};
+            else if(route==='page-layout')out={page:{id:page.id,slug:'trang-chu',title:{rendered:page.title},acf:{key:'home',action:'HomePage',product_lang:'vi'},content:{rendered:page.content}}};
+            else if(route==='table-batch'){
+              out={sources:Object.fromEntries(payload.table_ids.map(tableId=>{
+                if(tableId===root.id)return [tableId,{table:root}];
+                if(tableId===id){
+                  const items=structuredClone(rows);items[0].domain=++childLoads===1?'HOSTING-NESTED-COLD':'HOSTING-NESTED-REFRESH';
+                  return [id,{table:{...child,items}}];
+                }
+                throw Error('Outside fixture scope');
+              }))};
+            }else return new Response('',{status:404});
+            return new Response(JSON.stringify(out),{status:200,headers:{'Content-Type':'application/json'}});
+          };
+          JS
+          export HOSTING_NESTED_QA_PROJECT="$PWD"
+          (cd dist && HOST=127.0.0.1 PORT=4328 WC_URL=https://admin.hosting.org.vn node --import "$RUNNER_TEMP/hosting-nested-preview-mock.mjs" server/entry.mjs > "$RUNNER_TEMP/hosting-nested-preview.log" 2>&1) &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {parse} from 'node-html-parser';
+          const raw=JSON.parse(fs.readFileSync('.cache/tablepress.json','utf8'));
+          const parent=raw.find(t=>t.id==='home_00');
+          const child=raw.find(t=>t.id===parent.items[0]['shortcode-1']);
+          const base='http://127.0.0.1:4328';
+          let ready=false;for(let i=0;i<40;i++){try{if((await fetch(base+'/')).ok){ready=true;break;}}catch{} await new Promise(r=>setTimeout(r,500));}
+          assert.ok(ready,'Private SSR not ready');
+          let url=base+'/esc-builder/preview/248?ticket='+'c'.repeat(64);
+          async function check(suffix,expected){
+            const response=await fetch(url+suffix);
+            assert.equal(response.status,200);
+            assert.equal(response.headers.get('X-ESC-Builder-Source'),'wordpress-live');
+            if(suffix)assert.equal(response.headers.get('X-ESC-Builder-Section-Refresh'),'updated');
+            const doc=parse(await response.text());
+            const heads=doc.querySelectorAll('[data-tablepress-preview="home_00"]');
+            const nested=doc.querySelectorAll('[data-tablepress-preview="'+child.id+'"]');
+            assert.equal(heads.length,1);assert.equal(nested.length,1);
+            assert.equal(heads[0].querySelectorAll('[data-tablepress-preview="'+child.id+'"]').length,1);
+            assert.equal(nested[0].querySelectorAll('[data-esc-builder-row]').length,child.items.length);
+            assert.ok(nested[0].text.includes(expected));
+          }
+          await check('','HOSTING-NESTED-COLD');
+          await check('','HOSTING-NESTED-COLD');
+          await check('&sync_tables='+child.id+'&item_refresh_table='+child.id,'HOSTING-NESTED-REFRESH');
+          console.log('HOSTING_BUILDER_NESTED_ACTUAL_SSR_PASS child='+child.id+' cards='+child.items.length);
+          JS
       - name: Package and validate full release
         if: inputs.skip_package != true
         env:
