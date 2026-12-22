@@ -6,6 +6,29 @@ env=load('hostenv','scripts/hosting/with-hosting-env.py');os.environ['ENV_FILE']
 signed=load('signed','scripts/hosting/esc-signed-unzip.py');c=signed.configuration();assert c['host']=='webnew.hosting.org.vn' and c['backend']=='https://admin.hosting.org.vn'
 state=signed.post(c,{'action':'check','host':c['host'],'target':c['target']})
 print('HOSTING_PRE_LIVE_RECEIPT',json.dumps({k:state.get(k) for k in ['hosting_live_epoch_version','hosting_live_epoch','hosting_live_groups','hosting_live_tables','hosting_live_posts','hosting_live_enabled','hosting_live_diagnostics']},sort_keys=True))
+
+# ESC AI admin deployment audit: code files only; no reads of vault data.
+if pathlib.Path('requests/hosting-esc-port-live-audit.txt').read_text().strip().startswith('mode=ai_admin'):
+ paths=[pathlib.Path('wp-content/mu-plugins')/n for n in ('esc-agent.php','esc-ai-admin-agent.php','esc-ai-key-manager.php','esc-zz-agent-llm-manager.php')]
+ paths += [p.relative_to('backend') for p in sorted(pathlib.Path('backend/wp-content/mu-plugins/esc-agent/src').rglob('*.php'))]
+ f=b.transport.connect()
+ try:
+  for p in paths:
+   remote='/domains/admin.hosting.org.vn/public_html/'+str(p)
+   if not b.exists(f,remote):
+    print('HOSTING_AI_CODE',json.dumps({'path':str(p),'installed':False}));continue
+   buf=io.BytesIO();f.retrbinary('RETR '+remote,buf.write);local=pathlib.Path('backend')/p;data=buf.getvalue()
+   print('HOSTING_AI_CODE',json.dumps({'path':str(p),'installed':True,'sha256':hashlib.sha256(data).hexdigest(),'source_equal':local.is_file() and data==local.read_bytes()}))
+  # Existence only. Never download, print, decrypt or copy any secret material.
+  for suffix,name in (('/.esc-ai-key-material/master.hex','master'),('/.esc-ai-private/secrets.json','vault')):
+   print('HOSTING_AI_PRIVATE_PRESENCE',json.dumps({'kind':name,'exists':b.exists(f,'/domains/admin.hosting.org.vn'+suffix)}))
+ finally:f.close()
+ import urllib.request
+ with urllib.request.urlopen('https://admin.hosting.org.vn/wp-json/?hosting_ai_audit=1',timeout=25) as r:
+  routes=json.load(r).get('routes',{})
+ print('HOSTING_AI_ADMIN_ROUTES',json.dumps([p for p in routes if p.startswith('/esc-ai-agent/v1/')]))
+ raise SystemExit(0)
+
 paths=['unzip-v2.php','wp-content/plugins/esc-table/esc-table.php','wp-content/plugins/esc-table/includes/esc-mini-dependency-contracts.php','wp-content/plugins/esc-visual-builder/includes/section-visibility.php']
 f=b.transport.connect()
 try:
