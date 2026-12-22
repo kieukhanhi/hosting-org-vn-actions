@@ -1,8 +1,1 @@
-{
-  "mode": "nested_builder",
-  "head": "2005f4a2892600a020e66f8af005c0d7e04a9dc2",
-  "base": "9e3b9e7fc4bc887bcf4324389fc6391025b45833",
-  "astro": "d432079b22ba0bef030906e01a7e92258d5d2820",
-  "release_id": "51105936877.1",
-  "qa_run": 51105105282
-}
+{"mode":"ai_admin","head":"488490b8c3e23ed6b87d458dcb642cef45aa6fbe","base":"2005f4a2892600a020e66f8af005c0d7e04a9dc2","astro":"d432079b22ba0bef030906e01a7e92258d5d2820","release_id":"51105936877.1","qa_run":51201746154,"predecessors":{"wp-content/mu-plugins/esc-ai-connector.php":null,"wp-content/mu-plugins/esc-ai-admin-agent.php":null,"wp-content/mu-plugins/esc-zz-agent-llm-manager.php":"4e5fbfb512250cba5ee3eee64f1c610ba7ea8988e5f7dfd15da5cbae7de756f7"},"planner_sha256":"c86f09e9109b104a49100e7e9fd410f7fe960fa3e8397b35686d7fc1b79f3101"}
