@@ -1,7 +1,8 @@
 {
-  "head": "9e3b9e7fc4bc887bcf4324389fc6391025b45833",
-  "base": "090651996799d0e98ea8a7c737d7af16a638d1fe",
-  "astro": "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2",
-  "release_id": "51075605898.1",
-  "qa_run": 51076160994
+  "mode": "nested_builder",
+  "head": "2005f4a2892600a020e66f8af005c0d7e04a9dc2",
+  "base": "9e3b9e7fc4bc887bcf4324389fc6391025b45833",
+  "astro": "d432079b22ba0bef030906e01a7e92258d5d2820",
+  "release_id": "51105936877.1",
+  "qa_run": 51105105282
 }
