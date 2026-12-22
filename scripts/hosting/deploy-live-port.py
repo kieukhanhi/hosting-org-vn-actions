@@ -69,8 +69,10 @@ def verify_signed():
     receipt=signed.post(cfg,{"action":"check","host":cfg["host"],"target":cfg["target"]})
     if receipt.get("hosting_live_epoch_version")!=1 or receipt.get("hosting_live_epoch") is not None:
         raise RuntimeError("Live Build initial receiver fence is not ready")
+    print("HOSTING_LIVE_FENCE_READBACK=PASS",flush=True)
     receipt=signed.post(cfg,{"action":"live_worker_wake","host":cfg["host"],"target":cfg["target"]})
     if receipt.get("status")!="off":raise RuntimeError("Live Build must remain off for baseline release")
+    print("HOSTING_LIVE_WORKER_OFF=PASS",flush=True)
 def main():
     if os.environ.get("HOSTING_WP_ORIGIN")!="https://admin.hosting.org.vn":raise RuntimeError("Refusing unexpected origin")
     old={}
