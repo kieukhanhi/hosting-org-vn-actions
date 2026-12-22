@@ -1,0 +1,48 @@
+name: Hosting ESC parity Live Build and visibility PHP QA (NO DEPLOY)
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-esc-port-live-php-qa.txt']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          sha=$(cat requests/hosting-esc-port-live-php-qa.txt)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{steps.pin.outputs.sha}}
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            wp-content/plugins/github-trigger
+            wp-content/plugins/esc-visual-builder
+            wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
+            unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - name: Validate exact event routing, case sensitivity, CAS ACK, independent visibility and existing panel
+        run: |
+          set -euo pipefail
+          php -l backend/wp-content/plugins/github-trigger/hosting-live-scope.php
+          php -l backend/wp-content/plugins/github-trigger/hosting-live-worker.php
+          php -l backend/wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+          php -l backend/wp-content/plugins/esc-visual-builder/includes/section-visibility.php
+          php -l backend/wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
+          php -l backend/unzip-v2.php
+          php backend/tests/hosting-live-port-test.php
+          php backend/wp-content/plugins/esc-visual-builder/tests/section-visibility.test.php
+          php backend/wp-content/plugins/esc-visual-builder/tests/panel-parity.test.php
+          php backend/wp-content/plugins/esc-visual-builder/tests/panel-render.test.php > "$RUNNER_TEMP/panel.html"
+          echo HOSTING_ESC_PORT_LIVE_PHP_QA_PASS
