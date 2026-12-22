@@ -40,3 +40,10 @@ jobs:
         run: pnpm install --frozen-lockfile --prefer-offline
       - working-directory: source
         run: pnpm exec vitest run src/lib/wordpress/builderSectionDrafts.test.ts src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderHeaderNavLock.test.ts
+      - name: Compile actual renderer and run Chromium fixture
+        working-directory: source
+        run: |
+          pnpm exec tsc --target ES2022 --module ES2022 --lib ES2022,DOM,DOM.Iterable --skipLibCheck --outDir "$RUNNER_TEMP/hosting-builder-ajax" src/lib/wordpress/builderItemAjax.ts
+          npm install --prefix "$RUNNER_TEMP/hosting-builder-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/hosting-builder-browser/node_modules/.bin/playwright" install chromium
+          PLAYWRIGHT_PACKAGE="$RUNNER_TEMP/hosting-builder-browser/node_modules/playwright" node scripts/hosting-builder-item-ajax.browser.mjs "$RUNNER_TEMP/hosting-builder-ajax/builderItemAjax.js"
