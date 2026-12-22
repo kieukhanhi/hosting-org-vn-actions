@@ -112,7 +112,7 @@ def ai_admin_main(req):
    planner.write_bytes(buf.getvalue())
    assert sha(planner.read_bytes())==req['planner_sha256'],'Public Planner source changed'
    runner=Path(tmp)/'check.php'
-   runner.write_text("<?php\\ndefine('ABSPATH',__DIR__.'/');function add_action(...$x){}\\nrequire $argv[1];require $argv[2];\\nif(!method_exists('EscAgentLLMTransport','askAdmin'))exit(2);echo 'HOSTING_AI_INSTALLED_PLANNER_COMPAT_PASS\\n';")
+   runner.write_text("<?php\ndefine('ABSPATH',__DIR__.'/');function add_action(...$x){}\nrequire $argv[1];require $argv[2];\nif(!method_exists('EscAgentLLMTransport','askAdmin'))exit(2);echo 'HOSTING_AI_INSTALLED_PLANNER_COMPAT_PASS\n';")
    subprocess.run(['php',str(runner),str(planner),str(Path('backend-live')/files[1])],check=True)
   live.FILES=files;live.NEW=tuple(p for p in files if old[p] is None)
   ftp.cwd(live.WP_ROOT)
