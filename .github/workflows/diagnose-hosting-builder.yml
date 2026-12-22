@@ -1,0 +1,72 @@
+name: Diagnose live Hosting Builder connection
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-builder-diagnostic.json']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check actual live preview headers (no ticket)
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,json,re
+          base='https://webnew.hosting.org.vn'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'Cache-Control':'no-cache','User-Agent':'Hosting-Builder-QA'})
+              try:return urllib.request.urlopen(req,timeout=15)
+              except urllib.error.HTTPError as e:return e
+          with get('/hosting-live-release.json?qa=builder') as response:
+              print('PUBLIC_RELEASE',json.load(response))
+          for path in ['/', '/esc-builder/preview/123?qa=builder']:
+              with get(path) as response:
+                  policies=response.headers.get_all('Content-Security-Policy') or []
+                  ancestors=[x.strip() for p in policies for x in p.split(';') if x.strip().startswith('frame-ancestors')]
+                  print('BUILDER_HEADERS',json.dumps({'path':path,'status':response.status,'ancestors':ancestors,'xfo':response.headers.get_all('X-Frame-Options') or [],'final_origin':urllib.parse.urlsplit(response.geturl()).netloc}))
+          PY
+      - name: Read only the configured Builder frontend origin
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          PYTHONPATH=scripts/hosting python3 - <<'PY'
+          import bootstrap as b,re,ftplib
+          from urllib.parse import urlsplit
+          # Stream only the configuration line of interest. Never print or
+          # persist any other configuration or credential in wp-config.php.
+          ftp=b.transport.connect()
+          pending=b''
+          values=[]
+          pattern=re.compile(rb"define\s*\(\s*['\"]ESC_VISUAL_BUILDER_ASTRO_URL['\"]\s*,\s*['\"](https?://[^'\"\s]+)['\"]")
+          seen=0
+          def parse(chunk):
+              global pending,seen
+              seen+=len(chunk)
+              if seen>1024*1024:raise RuntimeError('Configuration exceeds bound')
+              pending+=chunk
+              lines=pending.split(b'\n');pending=lines.pop()
+              for line in lines:
+                  for m in pattern.finditer(line):
+                      u=urlsplit(m[1].decode())
+                      if u.scheme in ('http','https') and u.hostname and not u.username and not u.password:
+                          values.append(u.scheme+'://'+u.hostname)
+          try:
+              for target in ('/domains/admin.hosting.org.vn/public_html/wp-config.php','/domains/admin.hosting.org.vn/wp-config.php'):
+                  if b.exists(ftp,target):
+                      ftp.retrbinary('RETR '+target,parse)
+                      parse(b'\n')
+                      break
+              print('BUILDER_ORIGIN_CONSTANT',','.join(sorted(set(values))) if values else 'NOT_DEFINED_AS_LITERAL')
+          finally:ftp.close()
+          PY
