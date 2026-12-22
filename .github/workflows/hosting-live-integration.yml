@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-astro
-          ref: 79185b9e8ad78943b288542c79946292d8efefcc
+          ref: fa048a1ca9bb3c07cca3b61f09c7275e96e8114c
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: source
           persist-credentials: false
@@ -74,10 +74,11 @@ jobs:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
         run: python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
-      - name: Read exact private GitHub cache pointer
+      - name: Read exact private GitHub cache pointer for immutable baseline (read-only)
         id: cache_pointer
         background: true
         env:
+          ESC_DEPLOY_COMMIT: f402b3b253550278cad2620b7245a5c982d34e32
           REFRESH_CACHE: ${{ inputs.refresh_cache == true }}
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
@@ -127,8 +128,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/hosting-cache-v3/snapshot.enc
           key: ${{ steps.cache_pointer.outputs.cache_key }}
-      - name: Authenticate and decrypt incremental snapshot
+      - name: Authenticate and decrypt isolated baseline snapshot
         env:
+          ESC_DEPLOY_COMMIT: f402b3b253550278cad2620b7245a5c982d34e32
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
           EXACT_HIT: ${{ steps.encrypted_restore.outputs.cache-hit }}
