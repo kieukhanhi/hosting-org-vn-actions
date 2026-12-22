@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-astro
-          ref: a3369daa40ea2704f1cf950b3de80aa177e27ce2
+          ref: f48c901e09a1b09ad1d071cf4988a83c813178c1
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: source
           persist-credentials: false
