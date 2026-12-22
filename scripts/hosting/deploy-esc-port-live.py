@@ -34,9 +34,50 @@ def predecessor(p,source):
  return source
 def get(url):
  with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=30) as r:return r.read()
+
+def nested_builder_main(req):
+ files=tuple('wp-content/plugins/esc-visual-builder/includes/'+name for name in ('change-index.php','site-config.php','text-editor.php'))
+ audited=['17705c12a45229d287822feac9cbf90c14828bf92caa067914dab5b6a7d37a2e','0d70731b0be985c2ee8fc806ff426cec9b507d7ed807fbc5cc483ff5946c9676','69c140dfb3784c821405bfdb13a73045c2a8f2c154e23a14ee72039ea31ca9da']
+ assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
+ marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=nested'))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Nested Astro baseline not installed'
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ common={'action':'check','host':cfg['host'],'target':cfg['target'],'probe_builder_origin':True}
+ before=signed.post(cfg,common)
+ assert before.get('builder_origin')=='https://webnew.hosting.org.vn' and before.get('builder_parent')=='https://admin.hosting.org.vn' and before.get('hosting_live_enabled') is True
+ old={p:(Path('backend-base')/p).read_bytes() for p in files}
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ for p,h in zip(files,audited):assert sha(old[p])==h,'Source predecessor differs from audited production: '+p
+ live.FILES=files;live.NEW=()
+ def verify():
+  after=signed.post(cfg,common)
+  assert after.get('builder_origin')=='https://webnew.hosting.org.vn' and after.get('builder_parent')=='https://admin.hosting.org.vn'
+  assert after.get('hosting_live_enabled') is True
+  routes=json.loads(get('https://admin.hosting.org.vn/wp-json/?port=nested'))['routes']
+  assert '/esc-builder/v1/page-state' in routes and '/esc-builder/v1/table-batch' in routes and '/esc-builder/v1/page-layout' in routes
+  root=json.loads(get('https://admin.hosting.org.vn/wp-json/tablepress/v1/table/home_00?port=nested'))
+  child=root['items'][0]['shortcode-1'];assert child=='tool_listdomain_00'
+  table=json.loads(get('https://admin.hosting.org.vn/wp-json/tablepress/v1/table/'+child+'?port=nested'))
+  assert table.get('success') is True and table.get('items')
+  print('HOSTING_NESTED_PHP_RUNTIME_PASS child='+child+' items='+str(len(table['items'])))
+ ftp=b.transport.connect()
+ try:
+  for p in files:assert live.current(ftp,live.LIVE+p)==sha(old[p]),'Unexpected production predecessor '+p
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as z:
+   for p,x in old.items():z.writestr(p,x)
+   z.writestr('manifest.json',json.dumps({p:sha(x) for p,x in old.items()}))
+  data=pack.getvalue();dest=live.WP_ROOT+'/.hosting-nested-builder-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(data));assert live.current(ftp,dest)==sha(data)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_NESTED_PHP_DEPLOY_PASS files='+str(len(files)))
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='nested_builder':return nested_builder_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
  assert get('https://webnew.hosting.org.vn/esc-section-visibility-v1.txt?port=1')==b'ESC_SECTION_VISIBILITY=1\n'
