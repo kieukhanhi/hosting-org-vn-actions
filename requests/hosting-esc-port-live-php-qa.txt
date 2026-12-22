@@ -1,1 +1,2 @@
 2005f4a2892600a020e66f8af005c0d7e04a9dc2
+mode=ai_admin
