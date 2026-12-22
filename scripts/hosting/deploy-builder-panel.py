@@ -12,9 +12,12 @@ def load(name,file):
 live=load("live_port","deploy-live-port.py")
 signed=load("hosting_signed","esc-signed-unzip.py")
 ROOT="wp-content/plugins/esc-visual-builder/"
-FILES=["includes/site-config.php","includes/change-index.php","includes/text-editor.php","includes/item-manager.php","includes/text-editor-ui.php","includes/image-editor-ui.php","includes/item-section-ui.php","esc-visual-builder.php"]
-UNCHANGED=["includes/section-order.php","includes/image-editor.php","includes/page-text.php","includes/page-image.php","includes/key-value-seed.php"]
-EXPECTED={"includes/site-config.php":"ce0c36d15dad9326a323abce6312acdbe4e2f1876d8bbc79cec15590a417d7b0","includes/change-index.php":"19c6c1fe1f711019b43d676a2e10b9b1f6779674b14ea950142b88f72e25afe5","includes/text-editor.php":"96088603ce0690364009675b1f6223007097356fbd401086790c8be375238e9e","includes/item-manager.php":"e2fed72822199a677510bdb9b0c76dc50fffdafb3fcd462ab0cd9053d7be1ce0","includes/text-editor-ui.php":"2c5496654da72a84f5aeb9ed54b78969a3e881cbe3ef8f25031a14b1d6c016c9","includes/image-editor-ui.php":"c2e88f0e20d33ebac09560d90f2cf60ef87a3e7b3d50029755304f41c6cf45dc","includes/item-section-ui.php":"f51cac17479bb76a2b9ec2d215e5454dfb7804e8716ff5e383cd9f27af554b8d","esc-visual-builder.php":"3d24022e3c7ff1cf23274aea000ce5694bba370edd72e92d1e9fee4dfc818268","includes/section-order.php":"11f81ea9135d8decc0a434d80214048268c8a9de20524db6891f57d641f0b6b1","includes/image-editor.php":"b25d6106a3dfefea211a000ea2cdea20825ea8878761dedd9dabd35c394375ab","includes/page-text.php":"c69e1a45c74ea986223ddeba6fae1920caf76d50494b40018aa947c96962ca53","includes/page-image.php":"497ea4cd79c9210fa6cb752d63230cc30025f8584033588a5e8304fa90ad9ff7","includes/key-value-seed.php":"b836deda99acaccdb1fb7f2b25404161b70dee92bb7d432b9a562dacf82e34b1"}
+FILES=["includes/item-section-ui.php"]
+UNCHANGED=[]
+# Exact predecessor was installed and verified by run 50997064455.
+# Hash its immutable GitHub file in the release job rather than trusting a
+# broad allowlist or overwriting a customized production copy.
+EXPECTED={p:hashlib.sha256((Path("backend-panel-base")/ROOT/p).read_bytes()).hexdigest() for p in FILES}
 live.FILES=tuple(ROOT+p for p in FILES)
 live.NEW=()
 def sha(data):return hashlib.sha256(data).hexdigest()

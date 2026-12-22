@@ -36,6 +36,15 @@ jobs:
           path: backend-panel
           persist-credentials: false
           sparse-checkout: wp-content/plugins/esc-visual-builder
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: f19f89f4cf1356cd7fefdd193552715fbe2ff40c
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend-panel-base
+          persist-credentials: false
+          sparse-checkout: wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+          sparse-checkout-cone-mode: false
       - name: Verify tested source, panel contract and rollback
         run: |
           set -euo pipefail
