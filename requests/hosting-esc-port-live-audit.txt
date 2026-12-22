@@ -1,1 +1,1 @@
-Post-release signed readback, after unchanged ESC Table save (home_01), 2026-12-22T14:13Z
+2026-12-22 15:00 UTC: read-only nested homepage source and snapshot audit
