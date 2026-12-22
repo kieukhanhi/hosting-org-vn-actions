@@ -35,13 +35,18 @@ jobs:
           PY
       - name: Read only the configured Builder frontend origin
         env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
         run: |
           PYTHONPATH=scripts/hosting python3 - <<'PY'
-          import bootstrap as b,re,ftplib
+          import bootstrap as b,re,ftplib,os,importlib.util
+          spec=importlib.util.spec_from_file_location('hostenv','scripts/hosting/with-hosting-env.py')
+          hostenv=importlib.util.module_from_spec(spec);spec.loader.exec_module(hostenv)
+          os.environ['ENV_FILE']=hostenv.normalize(os.environ['ENV_FILE'],os.environ['HOSTING_WP_ORIGIN'],os.environ['ASTRO_FTP_TARGET'])
           from urllib.parse import urlsplit
           # Stream only the configuration line of interest. Never print or
           # persist any other configuration or credential in wp-config.php.
