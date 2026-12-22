@@ -1,0 +1,37 @@
+name: Hosting ESC parity endpoint drift read-only
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-esc-port-endpoint-audit.txt']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 090651996799d0e98ea8a7c737d7af16a638d1fe
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
+          sparse-checkout-cone-mode: false
+      - name: Compare only live endpoint PHP and repository predecessor
+        env:
+          ENV_FILE: ${{secrets.ENV_FILE}}
+          SOURCE_REPO_PAT: ${{secrets.SOURCE_REPO_PAT}}
+          FTP_SERVER: ${{secrets.FTP_SERVER}}
+          FTP_USERNAME: ${{secrets.FTP_USERNAME}}
+          FTP_PASSWORD: ${{secrets.FTP_PASSWORD}}
+          ESC_FTPS_CA_PEM: ${{secrets.ESC_FTPS_CA_PEM}}
+        run: PYTHONPATH=scripts/hosting python3 scripts/hosting/esc-port-endpoint-audit.py
