@@ -35,6 +35,7 @@ jobs:
             wp-content/mu-plugins/esc-agent.php
             wp-content/mu-plugins/esc-agent/src
             wp-content/mu-plugins/esc-ai-admin-agent.php
+            wp-content/mu-plugins/esc-ai-connector.php
             wp-content/mu-plugins/esc-ai-key-manager.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
             wp-content/plugins/esc-table/esc-table.php
