@@ -1,0 +1,61 @@
+name: Verify Hosting PHP image runtime
+on:
+  push:
+    branches: [main]
+    paths: ['releases/hosting-image-runtime-probe.json']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate pinned probe request
+        id: request
+        run: |
+          python3 - <<'PY'
+          import os,re,json
+          r=json.load(open("releases/hosting-image-runtime-probe.json"))
+          if set(r)!={"head"} or not re.fullmatch("[0-9a-f]{40}",r["head"]):raise SystemExit("Invalid request")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:print("head="+r["head"],file=out)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ac27a3173e4d53cd0555a05436192d307e64687f
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: image-old
+          persist-credentials: false
+          sparse-checkout: unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.head }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: image-new
+          persist-credentials: false
+          sparse-checkout: unzip-v2.php
+          sparse-checkout-cone-mode: false
+      - name: Validate PHP syntax and rollback
+        run: |
+          php -l image-new/unzip-v2.php
+          python3 scripts/hosting/test_live_port_release.py
+      - name: Query actual PHP extensions over signed receiver
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/with-hosting-env.py deploy-image-runtime-probe.py
