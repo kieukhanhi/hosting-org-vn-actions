@@ -15,7 +15,11 @@ jobs:
           persist-credentials: false
       - id: pin
         run: |
-          sha=$(cat requests/hosting-esc-port-live-php-qa.txt)
+          sha=$(head -n 1 requests/hosting-esc-port-live-php-qa.txt)
+          mode=$(sed -n 's/^mode=//p' requests/hosting-esc-port-live-php-qa.txt)
+          mode=${mode:-live}
+          [[ "$mode" == live || "$mode" == ai_admin ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -27,6 +31,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             tests
+            wp-content/mu-plugins/esc-agent.php
+            wp-content/mu-plugins/esc-agent/src
+            wp-content/mu-plugins/esc-ai-admin-agent.php
+            wp-content/mu-plugins/esc-ai-connector.php
+            wp-content/mu-plugins/esc-ai-key-manager.php
+            wp-content/mu-plugins/esc-zz-agent-llm-manager.php
             wp-content/plugins/github-trigger
             wp-content/plugins/esc-visual-builder
             wp-content/plugins/esc-table
@@ -36,6 +46,7 @@ jobs:
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - name: Validate exact event routing, case sensitivity, CAS ACK, independent visibility and existing panel
+        if: steps.pin.outputs.mode == 'live'
         run: |
           set -euo pipefail
           php -l backend/wp-content/plugins/github-trigger/hosting-live-scope.php
@@ -54,3 +65,53 @@ jobs:
           php -l backend/wp-content/themes/vibe-code-theme/inc/tablepress/index.php
           php backend/wp-content/mu-plugins/tests/esc-mini-dependency-contracts.php
           echo HOSTING_ESC_PORT_LIVE_PHP_QA_PASS
+
+      - name: Verify admin-only feature, empty local vault and scoped authorization
+        if: steps.pin.outputs.mode == 'ai_admin'
+        run: |
+          set -euo pipefail
+          for name in esc-ai-admin-agent esc-ai-connector esc-ai-key-manager esc-zz-agent-llm-manager; do php -l backend/wp-content/mu-plugins/$name.php; done
+          php <<'PHP'
+          <?php
+          $root=sys_get_temp_dir().'/hosting-ai-qa-'.bin2hex(random_bytes(6));mkdir($root.'/public_html',0700,true);
+          define('ABSPATH',$root.'/public_html/');define('WP_PLUGIN_DIR',ABSPATH.'wp-content/plugins');
+          define('HOUR_IN_SECONDS',3600);define('MINUTE_IN_SECONDS',60);define('DAY_IN_SECONDS',86400);
+          $GLOBALS['hooks']=[];$GLOBALS['menus']=[];$GLOBALS['user']=0;$GLOBALS['caps']=[];
+          function add_action($name,$callback,...$rest){$GLOBALS['hooks'][$name][]=$callback;}
+          function add_filter($name,$callback,...$rest){add_action($name,$callback,...$rest);}
+          function plugin_dir_path($file){return dirname($file).'/';}
+          function is_user_logged_in(){return $GLOBALS['user']>0;}
+          function current_user_can($cap,...$rest){return in_array($cap,$GLOBALS['caps'],true);}
+          function get_current_user_id(){return $GLOBALS['user'];}
+          function sanitize_key($value){return preg_replace('/[^a-z0-9_-]/','',strtolower($value));}
+          function get_option($key,$default=false){return $default;}
+          function get_user_meta(...$args){return '';}
+          function add_menu_page(...$args){$GLOBALS['menus'][]=$args[1];}
+          function add_submenu_page(...$args){$GLOBALS['menus'][]=$args[2];}
+          function add_management_page(...$args){$GLOBALS['menus'][]=$args[1];}
+          function wp_remote_post(...$args){throw new RuntimeException('Unexpected external provider request');}
+          class WP_Error{public function __construct(public $code,public $message,public $data=[]){}}
+          function check($condition,$message){if(!$condition)throw new RuntimeException($message);}
+          $base=getcwd().'/backend/wp-content/mu-plugins/';
+          require $base.'esc-agent.php';
+          require $base.'esc-ai-key-manager.php';
+          require $base.'esc-ai-connector.php';
+          require $base.'esc-zz-agent-llm-manager.php';
+          require $base.'esc-ai-admin-agent.php';
+          check(!esc_ai_admin_permission(),'Anonymous admin permission');
+          check(EscAgentLLMProfiles::load()===EscAgentLLMProfiles::defaults(),'Empty local vault must have zero configured models');
+          check(!is_dir($root.'/.esc-ai-key-material')&&!is_dir($root.'/.esc-ai-private'),'Read-only default must not create key material');
+          check(class_exists('EscAgentLLMTransport')&&method_exists('EscAgentLLMTransport','askAdmin'),'Missing admin transport');
+          check(empty($GLOBALS['hooks']['mcp_adapter_init'])&&empty($GLOBALS['hooks']['wp_abilities_api_init']),'External MCP must remain disabled for admin-only port');
+          $GLOBALS['user']=7;$GLOBALS['caps']=['edit_posts','edit_pages'];
+          check(esc_ai_admin_permission(),'Editor access missing');
+          foreach($GLOBALS['hooks']['admin_menu']??[] as $callback)$callback();
+          check(in_array('ESC AI',$GLOBALS['menus'],true)&&in_array('Trợ lý AI',$GLOBALS['menus'],true)&&!in_array('Cấu hình AI',$GLOBALS['menus'],true),'Editor menu permissions');
+          check(esc_ai_connector_with_internal_actor('admin-agent',static fn()=>esc_ai_connector_transport_authenticated())===true,'Internal editor authorization');
+          check(!esc_ai_connector_transport_authenticated(),'Internal actor must not leak authorization');
+          $GLOBALS['caps'][]='manage_options';$GLOBALS['menus']=[];
+          foreach($GLOBALS['hooks']['admin_menu']??[] as $callback)$callback();
+          check(in_array('Cấu hình AI',$GLOBALS['menus'],true)&&!in_array('Kết nối MCP',$GLOBALS['menus'],true),'Admin menu or unexpected MCP menu');
+          rmdir(ABSPATH);rmdir($root);
+          echo "HOSTING_ESC_AI_ADMIN_SOURCE_PASS models=0 external_mcp=off\n";
+          PHP
