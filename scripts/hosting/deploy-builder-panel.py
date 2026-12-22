@@ -14,7 +14,7 @@ signed=load("hosting_signed","esc-signed-unzip.py")
 ROOT="wp-content/plugins/esc-visual-builder/"
 FILES=["includes/item-section-ui.php"]
 UNCHANGED=[]
-# Exact predecessor was installed and verified by run 50997064455.
+# Exact predecessor was installed and verified by run 50999586451.
 # Hash its immutable GitHub file in the release job rather than trusting a
 # broad allowlist or overwriting a customized production copy.
 EXPECTED={p:hashlib.sha256((Path("backend-panel-base")/ROOT/p).read_bytes()).hexdigest() for p in FILES}

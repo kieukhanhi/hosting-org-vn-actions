@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: f19f89f4cf1356cd7fefdd193552715fbe2ff40c
+          ref: 516a9d00c690543d1a03c215fb1a15aec41ca19c
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: backend-panel-base
           persist-credentials: false
@@ -55,6 +55,20 @@ jobs:
           php "$root/tests/panel-render.test.php" > "$RUNNER_TEMP/hosting-builder-panel.html"
           python3 scripts/hosting/test_live_port_release.py
           python3 -m py_compile scripts/hosting/deploy-builder-panel.py
+      - name: Verify matching public Astro AJAX runtime before changing parent
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,time
+          url='https://webnew.hosting.org.vn/hosting-live-release.json?check=builder-ajax'
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=10) as r: marker=json.load(r)
+                  if marker.get('commit')=='9ce35721680299e767665aca7cb807474eb6d5ab':
+                      print('HOSTING_BUILDER_AJAX_FRONTEND_MATCH=PASS');break
+              except OSError: pass
+              time.sleep(2)
+          else: raise SystemExit('AJAX frontend release not installed')
+          PY
       - name: Scoped atomic panel installation, private backup and signed readback
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
