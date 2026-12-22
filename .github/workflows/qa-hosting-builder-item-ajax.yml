@@ -1,0 +1,42 @@
+name: Hosting Builder item AJAX QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-builder-item-ajax-qa.json']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          python3 - <<'PY'
+          import json,os,re
+          p=json.load(open('requests/hosting-builder-item-ajax-qa.json'))
+          assert re.fullmatch('[a-f0-9]{40}',p['head'])
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('head='+p['head'],file=f)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: ${{steps.pin.outputs.head}}
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: source
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - working-directory: source
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - working-directory: source
+        run: pnpm exec vitest run src/lib/wordpress/builderSectionDrafts.test.ts src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderHeaderNavLock.test.ts
