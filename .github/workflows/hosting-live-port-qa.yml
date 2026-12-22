@@ -10,3 +10,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m py_compile scripts/hosting/{prepare,esc-signed-unzip,persistent_cache,delta_preview}.py
+      - run: python3 scripts/hosting/test_live_port_release.py
