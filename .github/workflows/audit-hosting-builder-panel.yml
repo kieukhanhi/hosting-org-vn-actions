@@ -1,0 +1,72 @@
+name: Audit deployed Hosting Visual Builder panel
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-builder-panel-audit.json']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: main
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend
+          persist-credentials: false
+          fetch-depth: 60
+          sparse-checkout: wp-content/plugins/esc-visual-builder
+      - name: Read installed plugin fingerprints and actual UI feature flags
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          PYTHONPATH=scripts/hosting python3 - <<'PY'
+          import bootstrap as b,importlib.util,os,hashlib,subprocess,json,pathlib
+          spec=importlib.util.spec_from_file_location('hostenv','scripts/hosting/with-hosting-env.py')
+          hostenv=importlib.util.module_from_spec(spec);spec.loader.exec_module(hostenv)
+          os.environ['ENV_FILE']=hostenv.normalize(os.environ['ENV_FILE'],os.environ['HOSTING_WP_ORIGIN'],os.environ['ASTRO_FTP_TARGET'])
+          root='wp-content/plugins/esc-visual-builder/'
+          files=['esc-visual-builder.php','includes/item-section-ui.php','includes/text-editor-ui.php','includes/image-editor-ui.php','includes/item-manager.php','includes/section-order.php','includes/text-editor.php','includes/image-editor.php','includes/page-text.php','includes/page-image.php','includes/change-index.php','includes/site-config.php','includes/key-value-seed.php','includes/seasonal-settings.php','includes/seasonal-settings-ui.php','includes/seasonal-scheduler.php']
+          ftp=b.transport.connect()
+          try:
+              for name in files:
+                  p=root+name
+                  remote='/domains/admin.hosting.org.vn/public_html/'+p
+                  if not b.exists(ftp,remote):
+                      print('BUILDER_FILE',json.dumps({'file':name,'installed':False}));continue
+                  data=bytearray()
+                  ftp.retrbinary('RETR '+remote,data.extend)
+                  digest=hashlib.sha256(data).hexdigest()
+                  local=pathlib.Path('backend')/p
+                  match=None
+                  if local.exists() and hashlib.sha256(local.read_bytes()).hexdigest()==digest:
+                      match='main'
+                  else:
+                      revisions=subprocess.check_output(['git','-C','backend','log','-25','--format=%H','--',p],text=True).splitlines()
+                      if revisions:
+                          # Include each predecessor because old installed files may
+                          # have been present before the corresponding UI commit.
+                          revisions=list(dict.fromkeys(revisions+[revisions[-1]+'^']))
+                      for rev in revisions:
+                          proc=subprocess.run(['git','-C','backend','show',rev+':'+p],capture_output=True)
+                          if proc.returncode==0 and hashlib.sha256(proc.stdout).hexdigest()==digest:
+                              match=rev;break
+                  s=data.decode('utf-8',errors='replace')
+                  flags={k:v in s for k,v in {'shortcut':'esc_vb_page_shortcut_page_row_actions','skeleton':'esc-vb-selection-skeleton','cache':'escVBSelectionCache','panel_top':'sidebar.prepend(panel)','footer_pinned':'pinSectionFooter','conditional_edit':'exactSourceField','seasonal':'seasonal'}.items()}
+                  print('BUILDER_FILE',json.dumps({'file':name,'installed':True,'sha256':digest,'matches':match,'flags':flags}),flush=True)
+          finally:ftp.close()
+          PY
