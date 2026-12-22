@@ -131,10 +131,10 @@ jobs:
           # This one approved source transition changes presentation and Live Build
           # plumbing, not the WordPress cache schema. Reuse only the authenticated
           # exact previous production snapshot and only for this exact new SHA.
-          if [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "d16898dbb5a1f896e29fb7de68777acc0c4be503" ]]; then
-            if ESC_DEPLOY_COMMIT=f402b3b253550278cad2620b7245a5c982d34e32 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
+          if [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0" ]]; then
+            if ESC_DEPLOY_COMMIT=d16898dbb5a1f896e29fb7de68777acc0c4be503 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
               [[ -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" ]]; then
-              echo "cache_source=f402b3b253550278cad2620b7245a5c982d34e32" >> "$GITHUB_OUTPUT"
+              echo "cache_source=d16898dbb5a1f896e29fb7de68777acc0c4be503" >> "$GITHUB_OUTPUT"
               echo "HOSTING_CACHE_MIGRATION=VERIFIED_BASELINE"
             fi
           fi
@@ -191,7 +191,7 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
           if [[ -n "$CACHE_SOURCE" ]]; then
-            [[ "$CACHE_SOURCE" == f402b3b253550278cad2620b7245a5c982d34e32 && "$ESC_DEPLOY_COMMIT" == "d16898dbb5a1f896e29fb7de68777acc0c4be503" ]] || exit 1
+            [[ "$CACHE_SOURCE" == d16898dbb5a1f896e29fb7de68777acc0c4be503 && "$ESC_DEPLOY_COMMIT" == "fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0" ]] || exit 1
             ESC_DEPLOY_COMMIT="$CACHE_SOURCE" python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
             # New source owns its own independently fingerprinted and verified
             # cache bundle; never publish a pointer under the old source identity.
@@ -213,6 +213,9 @@ jobs:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
         run: python3 scripts/hosting/with-hosting-env.py select-delta.py prefetch
+      - name: Verify Hosting Visual Builder frame security
+        working-directory: source
+        run: node --test scripts/inject-handler.builder-csp.test.mjs
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash

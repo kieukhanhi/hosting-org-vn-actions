@@ -43,8 +43,8 @@ class ParallelBuildTest(unittest.TestCase):
     def test_only_exact_verified_baseline_can_migrate_cache(self):
         _, pointer=step("Read exact private GitHub cache pointer")
         _, decrypt=step("Authenticate and decrypt incremental snapshot")
-        old="f402b3b253550278cad2620b7245a5c982d34e32"
-        new="d16898dbb5a1f896e29fb7de68777acc0c4be503"
+        old="d16898dbb5a1f896e29fb7de68777acc0c4be503"
+        new="fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0"
         self.assertIn(new,pointer)
         self.assertIn(old,pointer)
         self.assertIn(new,decrypt)
