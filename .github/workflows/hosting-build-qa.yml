@@ -81,3 +81,33 @@ jobs:
           fi
           python3 scripts/hosting/dispatch_permission.py
 
+  runtime-http-diagnostic:
+    if: github.event_name == 'pull_request' && github.head_ref == 'diagnostic/runtime-http-status'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check Hosting HTTP protection (statuses only, no response body)
+        run: |
+          python3 - <<'PY'
+          import secrets
+          import time
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = build_opener(NoRedirect())
+          origin = "https://webnew.hosting.org.vn"
+          for label, path in (("homepage", "/"), ("env_guard", "/.env?esc-guard=" + secrets.token_hex(6))):
+              start = time.monotonic()
+              try:
+                  with opener.open(Request(origin + path, headers={"Cache-Control": "no-store"}), timeout=20) as response:
+                      print(label, "HTTP", response.status, "seconds", round(time.monotonic() - start, 2))
+              except HTTPError as error:
+                  print(label, "HTTP", error.code, "seconds", round(time.monotonic() - start, 2))
+                  error.close()
+              except Exception as error:
+                  print(label, type(error).__name__, "seconds", round(time.monotonic() - start, 2))
+          PY
