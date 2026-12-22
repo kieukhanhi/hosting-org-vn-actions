@@ -24,9 +24,17 @@ def fetch_json(url):
 parent=fetch_json(root+'/wp-json/tablepress/v1/table/home_00')
 children=sorted({v for item in parent.get('items',[]) for k,v in item.items() if k.startswith('shortcode-') and isinstance(v,str) and re.fullmatch('[a-zA-Z0-9_-]{1,80}',v)})
 for child in children:
- t=fetch_json(root+'/wp-json/tablepress/v1/table/'+child);print('HOSTING_NESTED_CMS',json.dumps({'parent':'home_00','child':child,'exists':t.get('success'),'items':len(t.get('items',[]))}))
+ t=fetch_json(root+'/wp-json/tablepress/v1/table/'+child);print('HOSTING_NESTED_CMS',json.dumps({'parent':'home_00','child':child,'exists':t.get('success'),'items':len(t.get('items',[])),'api':t.get('meta',{}).get('api',''),'fields':[field.get('key') for field in t.get('fields',[])]}))
 for route in ('/data/page-default.json','/data/page-trang-chu.json'):
  try:
   page=fetch_json('https://webnew.hosting.org.vn'+route)
   print('HOSTING_NESTED_PUBLISHED',json.dumps({'page':page.get('id'),'slug':page.get('slug'),'shortcodes':[i.get('shortcode') for i in page.get('contents',[]) if i.get('shortcode')],'child_direct_in_html':[c for c in children if '[table id='+c+' /]' in page.get('content','')]}));break
  except Exception as e:print('HOSTING_NESTED_SNAPSHOT_UNAVAILABLE',type(e).__name__)
+
+# Exact predecessor hashes of the three Builder files needed for scoped release.
+f=b.transport.connect()
+try:
+ for name in ('change-index.php','site-config.php','text-editor.php'):
+  p='wp-content/plugins/esc-visual-builder/includes/'+name;bb=io.BytesIO();f.retrbinary('RETR /domains/admin.hosting.org.vn/public_html/'+p,bb.write)
+  print('HOSTING_NESTED_PREDECESSOR',json.dumps({'path':p,'sha256':hashlib.sha256(bb.getvalue()).hexdigest()}))
+finally:f.close()
