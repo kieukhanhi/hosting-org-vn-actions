@@ -1,2 +1,2 @@
 mode=ai_admin
-attempt=2
+attempt=3
