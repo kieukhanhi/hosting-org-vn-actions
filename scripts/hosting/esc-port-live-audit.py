@@ -20,6 +20,8 @@ if pathlib.Path('requests/hosting-esc-port-live-audit.txt').read_text().strip().
    buf=io.BytesIO();f.retrbinary('RETR '+remote,buf.write);local=pathlib.Path('backend')/p;data=buf.getvalue()
    print('HOSTING_AI_CODE',json.dumps({'path':str(p),'installed':True,'sha256':hashlib.sha256(data).hexdigest(),'source_equal':local.is_file() and data==local.read_bytes()}))
    if p.name=='esc-zz-agent-llm-manager.php':
+    body=data.decode('utf-8');start=body.index("add_action('plugins_loaded'");end=body.index('}, 20);',start)+len('}, 20);');fragment=body[start:end];assert len(fragment)<2500 and 'API_KEY' not in fragment and 'sk-' not in fragment
+    print('HOSTING_AI_PUBLIC_HOOK',json.dumps(fragment))
     print('HOSTING_AI_LLM_CAPABILITIES',json.dumps({k:v in data for k,v in {'admin_transport':b'function askAdmin(', 'admin_lane':b"'admin' =>",'configuration_page':b'function esc_llm_admin_page(', 'global_context':b'function esc_llm_global_context(', 'user_context':b'function esc_llm_user_context('}.items()}))
    if p.name=='esc-ai-connector.php':
     print('HOSTING_AI_CONNECTOR_CAPABILITIES',json.dumps({n:('function '+n+'(').encode() in data for n in ['esc_ai_connector_audit','esc_ai_connector_update_post','esc_ai_connector_with_internal_actor','esc_ai_connector_create_post_draft','esc_ai_connector_set_taxonomy_seo','esc_ai_connector_publish_post']}))
