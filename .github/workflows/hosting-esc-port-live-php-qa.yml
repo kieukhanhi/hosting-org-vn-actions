@@ -102,6 +102,13 @@ jobs:
           check(EscAgentLLMProfiles::load()===EscAgentLLMProfiles::defaults(),'Empty local vault must have zero configured models');
           check(!is_dir($root.'/.esc-ai-key-material')&&!is_dir($root.'/.esc-ai-private'),'Read-only default must not create key material');
           check(class_exists('EscAgentLLMTransport')&&method_exists('EscAgentLLMTransport','askAdmin'),'Missing admin transport');
+          $emptyAgent=(new ReflectionClass(\EscAgent\Core\Agent::class))->newInstanceWithoutConstructor();
+          $GLOBALS['esc_agent']=$emptyAgent;
+          foreach($GLOBALS['hooks']['plugins_loaded']??[] as $cb){
+            if($cb instanceof Closure && str_ends_with((new ReflectionFunction($cb))->getFileName(),'esc-zz-agent-llm-manager.php'))$cb();
+          }
+          check($GLOBALS['esc_agent']===$emptyAgent,'No locally configured public stages must preserve the existing public agent');
+          unset($GLOBALS['esc_agent']);
           check(empty($GLOBALS['hooks']['mcp_adapter_init'])&&empty($GLOBALS['hooks']['wp_abilities_api_init']),'External MCP must remain disabled for admin-only port');
           $GLOBALS['user']=7;$GLOBALS['caps']=['edit_posts','edit_pages'];
           check(esc_ai_admin_permission(),'Editor access missing');
