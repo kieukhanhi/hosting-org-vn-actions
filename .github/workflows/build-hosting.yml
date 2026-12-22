@@ -131,10 +131,10 @@ jobs:
           # This one approved source transition changes presentation and Live Build
           # plumbing, not the WordPress cache schema. Reuse only the authenticated
           # exact previous production snapshot and only for this exact new SHA.
-          if [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0" ]]; then
-            if ESC_DEPLOY_COMMIT=d16898dbb5a1f896e29fb7de68777acc0c4be503 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
+          if [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "9ce35721680299e767665aca7cb807474eb6d5ab" ]]; then
+            if ESC_DEPLOY_COMMIT=fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
               [[ -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" ]]; then
-              echo "cache_source=d16898dbb5a1f896e29fb7de68777acc0c4be503" >> "$GITHUB_OUTPUT"
+              echo "cache_source=fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0" >> "$GITHUB_OUTPUT"
               echo "HOSTING_CACHE_MIGRATION=VERIFIED_BASELINE"
             fi
           fi
@@ -191,7 +191,7 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
           if [[ -n "$CACHE_SOURCE" ]]; then
-            [[ "$CACHE_SOURCE" == d16898dbb5a1f896e29fb7de68777acc0c4be503 && "$ESC_DEPLOY_COMMIT" == "fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0" ]] || exit 1
+            [[ "$CACHE_SOURCE" == fa5dc9b62179e20e061ee2bfed383c82f4fa2ab0 && "$ESC_DEPLOY_COMMIT" == "9ce35721680299e767665aca7cb807474eb6d5ab" ]] || exit 1
             ESC_DEPLOY_COMMIT="$CACHE_SOURCE" python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
             # New source owns its own independently fingerprinted and verified
             # cache bundle; never publish a pointer under the old source identity.
