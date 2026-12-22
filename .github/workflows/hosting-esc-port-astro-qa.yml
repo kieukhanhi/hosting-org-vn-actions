@@ -1,0 +1,44 @@
+name: Hosting ESC parity Astro source QA (NO DEPLOY)
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-esc-port-astro-qa.txt']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          sha=$(cat requests/hosting-esc-port-astro-qa.txt)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: ${{steps.pin.outputs.sha}}
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: source
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - working-directory: source
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Verify preview navigation, exact markers, selective dependencies, and security
+        working-directory: source
+        run: |
+          node --check scripts/hosting-live-integration.mjs
+          node --test tests/hosting-live-runtime.test.mjs scripts/inject-handler.builder-csp.test.mjs
+          pnpm exec vitest run src/lib/wordpress/builderHeaderNavLock.test.ts src/lib/wordpress/builderSectionDrafts.test.ts src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderMarkerContract.test.ts src/lib/wordpress/tablepress/fixedPostRecords.test.ts
+          echo HOSTING_ESC_PORT_ASTRO_SOURCE_PASS
