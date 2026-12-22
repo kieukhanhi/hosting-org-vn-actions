@@ -145,6 +145,13 @@ jobs:
               echo "cache_source=39b7a3596c631beee71d866cab53311db43b3427" >> "$GITHUB_OUTPUT"
               echo "HOSTING_CACHE_MIGRATION=VERIFIED_ESC_PARITY_BASELINE"
             fi
+          elif [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "17481c0613576fcfb7672dade1876669ba276c19" ]]; then
+            # Header-only presentation change: reuse the authenticated previous cache.
+            if ESC_DEPLOY_COMMIT=d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
+              [[ -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" ]]; then
+              echo "cache_source=d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" >> "$GITHUB_OUTPUT"
+              echo "HOSTING_CACHE_MIGRATION=VERIFIED_HEADER_BASELINE"
+            fi
           fi
       - uses: pnpm/action-setup@v4
         with:
@@ -199,7 +206,7 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
           if [[ -n "$CACHE_SOURCE" ]]; then
-            [[ ( "$CACHE_SOURCE" == 9ce35721680299e767665aca7cb807474eb6d5ab && "$ESC_DEPLOY_COMMIT" == "39b7a3596c631beee71d866cab53311db43b3427" ) || ( "$CACHE_SOURCE" == "39b7a3596c631beee71d866cab53311db43b3427" && "$ESC_DEPLOY_COMMIT" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" ) ]] || exit 1
+            [[ ( "$CACHE_SOURCE" == 9ce35721680299e767665aca7cb807474eb6d5ab && "$ESC_DEPLOY_COMMIT" == "39b7a3596c631beee71d866cab53311db43b3427" ) || ( "$CACHE_SOURCE" == "39b7a3596c631beee71d866cab53311db43b3427" && "$ESC_DEPLOY_COMMIT" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" ) || ( "$CACHE_SOURCE" == "d0e9d9026df1db1e44a3e5d2d57451f50a7a4df2" && "$ESC_DEPLOY_COMMIT" == "17481c0613576fcfb7672dade1876669ba276c19" ) ]] || exit 1
             ESC_DEPLOY_COMMIT="$CACHE_SOURCE" python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
             # New source owns its own independently fingerprinted and verified
             # cache bundle; never publish a pointer under the old source identity.
@@ -243,6 +250,32 @@ jobs:
           test -s source/dist/client/index.html
           test -s source/dist/server/entry.mjs
           node --check source/dist/server/entry.mjs
+      - name: Verify hidden topbar and preserved main header (header-only release)
+        if: env.ESC_DEPLOY_COMMIT == '17481c0613576fcfb7672dade1876669ba276c19'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          root=Path('source/dist/client')
+          class IDs(HTMLParser):
+              def __init__(self): super().__init__();self.ids=set()
+              def handle_starttag(self,tag,attrs):
+                  self.ids.update(v for k,v in attrs if k=='id' and v)
+          count=0
+          for path in root.rglob('*.html'):
+              p=IDs();p.feed(path.read_text(encoding='utf-8'))
+              assert 'header-topbar' not in p.ids, f'topbar still rendered: {path}'
+              if 'main-header' in p.ids: count+=1
+          for route in ('index.html','home/index.html','google-workspace/index.html','google-workspace-en/index.html','gioi-thieu/index.html','about-us/index.html'):
+              p=IDs();p.feed((root/route).read_text(encoding='utf-8'))
+              assert 'main-header' in p.ids and 'header-topbar' not in p.ids,route
+          assert count>=6,count
+          print(f'HOSTING_HEADER_TOP_DISABLED_PASS main_header_pages={count}')
+          PY
+      - name: Verify header-navigation regression tests (header-only build QA)
+        if: github.event_name == 'push' && env.ESC_DEPLOY_COMMIT == '17481c0613576fcfb7672dade1876669ba276c19'
+        working-directory: source
+        run: pnpm exec vitest run src/lib/wordpress/builderHeaderNavLock.test.ts
       - name: Package and validate full release
         if: inputs.skip_package != true
         env:
