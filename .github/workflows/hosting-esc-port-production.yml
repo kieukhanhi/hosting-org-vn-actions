@@ -68,3 +68,22 @@ jobs:
               time.sleep(5)
           else:raise RuntimeError('Hosting Full Build timed out')
           PY
+      - name: Confirm red topbar absent from live Vietnamese and English routes
+        if: success()
+        run: |
+          python3 - <<'PY'
+          import json,time,urllib.request
+          from html.parser import HTMLParser
+          q=json.load(open('requests/hosting-esc-port-production.json'))
+          if q['source_sha']!='17481c0613576fcfb7672dade1876669ba276c19':raise SystemExit(0)
+          class IDs(HTMLParser):
+              def __init__(self):super().__init__();self.ids=set()
+              def handle_starttag(self,tag,attrs):self.ids.update(v for k,v in attrs if k=='id' and v)
+          for route in ('/','/home','/google-workspace','/google-workspace-en','/gioi-thieu','/about-us'):
+              url='https://webnew.hosting.org.vn'+route+'?header_check='+str(int(time.time()))
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Hosting-Release-QA','Cache-Control':'no-cache'}),timeout=20) as res:
+                  assert res.status==200,route
+                  p=IDs();p.feed(res.read().decode('utf-8'))
+              assert 'main-header' in p.ids and 'header-topbar' not in p.ids,route
+              print('HOSTING_PUBLIC_HEADER_TOP_DISABLED_PASS '+route)
+          PY
