@@ -31,11 +31,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: cebf312436283ec2c806bff667a28e81bb267d8a
+          ref: ac27a3173e4d53cd0555a05436192d307e64687f
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: builder-old
           persist-credentials: false
-          sparse-checkout: unzip-v2.php
+          sparse-checkout: |
+            wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+            wp-content/mu-plugins/esc-hosting-builder-origin.php
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
         with:
@@ -45,14 +47,18 @@ jobs:
           path: builder-new
           persist-credentials: false
           sparse-checkout: |
-            unzip-v2.php
+            wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+            wp-content/plugins/esc-visual-builder/includes/frontend-origin.php
+            wp-content/plugins/esc-visual-builder/tests/frontend-origin.test.php
             wp-content/mu-plugins/esc-hosting-builder-origin.php
           sparse-checkout-cone-mode: false
       - name: Test exact origin, PHP syntax and installer rollback
         run: |
-          php -l builder-new/unzip-v2.php
+          php -l builder-new/wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+          php -l builder-new/wp-content/plugins/esc-visual-builder/includes/frontend-origin.php
           php -l builder-new/wp-content/mu-plugins/esc-hosting-builder-origin.php
-          php -r 'define("ABSPATH", __DIR__); require "builder-new/wp-content/mu-plugins/esc-hosting-builder-origin.php"; if (ESC_VISUAL_BUILDER_ASTRO_URL !== "https://webnew.hosting.org.vn") exit(1);'
+          php builder-new/wp-content/plugins/esc-visual-builder/tests/frontend-origin.test.php
+          php -r 'define("ABSPATH", __DIR__); require "builder-new/wp-content/mu-plugins/esc-hosting-builder-origin.php"; if (defined("ESC_VISUAL_BUILDER_ASTRO_URL")) exit(1);'
           python3 scripts/hosting/test_live_port_release.py
           python3 -m py_compile scripts/hosting/deploy-builder-origin.py
       - name: Install scoped Builder config and verify actual WordPress origins

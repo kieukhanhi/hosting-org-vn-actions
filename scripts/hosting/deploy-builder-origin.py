@@ -10,9 +10,10 @@ def load(name,file):
 live=load("live_port","deploy-live-port.py")
 signed=load("hosting_signed","esc-signed-unzip.py")
 MU="wp-content/mu-plugins/esc-hosting-builder-origin.php"
-RECEIVER="unzip-v2.php"
-live.FILES=(MU,RECEIVER)
-live.NEW=(MU,)
+PLUGIN="wp-content/plugins/esc-visual-builder/esc-visual-builder.php"
+HELPER="wp-content/plugins/esc-visual-builder/includes/frontend-origin.php"
+live.FILES=(HELPER,PLUGIN,MU)
+live.NEW=(HELPER,)
 def verify():
     cfg=signed.configuration()
     last=None
@@ -29,7 +30,7 @@ def verify():
     raise RuntimeError("Builder origin runtime readback did not match approved Hosting frontend and admin")
 def main():
     if os.environ.get("HOSTING_WP_ORIGIN")!="https://admin.hosting.org.vn":raise RuntimeError("Refusing unexpected origin")
-    old={MU:None,RECEIVER:(Path("builder-old")/RECEIVER).read_bytes()}
+    old={HELPER:None,PLUGIN:(Path("builder-old")/PLUGIN).read_bytes(),MU:(Path("builder-old")/MU).read_bytes()}
     new={p:(Path("builder-new")/p).read_bytes() for p in live.FILES}
     ftp=live.b.transport.connect()
     try:
