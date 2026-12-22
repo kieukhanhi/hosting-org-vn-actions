@@ -30,7 +30,7 @@ def sha(data: bytes) -> str:
 
 
 def verify_public_js(expected: bytes) -> None:
-    url = WP_ORIGIN + "/" + FILES[0] + "?ver=1.4.3&qa=" + secrets.token_hex(8)
+    url = WP_ORIGIN + "/" + FILES[0] + "?ver=1.4.4&qa=" + secrets.token_hex(8)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         try:
