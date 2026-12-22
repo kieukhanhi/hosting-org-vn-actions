@@ -46,6 +46,9 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+            wp-content/plugins/esc-visual-builder/includes/change-index.php
+            wp-content/plugins/esc-visual-builder/includes/site-config.php
+            wp-content/plugins/esc-visual-builder/includes/text-editor.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -63,6 +66,9 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+            wp-content/plugins/esc-visual-builder/includes/change-index.php
+            wp-content/plugins/esc-visual-builder/includes/site-config.php
+            wp-content/plugins/esc-visual-builder/includes/text-editor.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - name: Signed release after compatible Astro production marker
