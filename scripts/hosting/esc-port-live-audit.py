@@ -5,7 +5,7 @@ def load(n,p):
 env=load('hostenv','scripts/hosting/with-hosting-env.py');os.environ['ENV_FILE']=env.normalize(os.environ['ENV_FILE'],os.environ['HOSTING_WP_ORIGIN'],os.environ['ASTRO_FTP_TARGET'])
 signed=load('signed','scripts/hosting/esc-signed-unzip.py');c=signed.configuration();assert c['host']=='webnew.hosting.org.vn' and c['backend']=='https://admin.hosting.org.vn'
 state=signed.post(c,{'action':'check','host':c['host'],'target':c['target']})
-print('HOSTING_PRE_LIVE_RECEIPT',json.dumps({k:state.get(k) for k in ['hosting_live_epoch_version','hosting_live_epoch','hosting_live_groups','hosting_live_tables']},sort_keys=True))
+print('HOSTING_PRE_LIVE_RECEIPT',json.dumps({k:state.get(k) for k in ['hosting_live_epoch_version','hosting_live_epoch','hosting_live_groups','hosting_live_tables','hosting_live_posts','hosting_live_enabled','hosting_live_diagnostics']},sort_keys=True))
 paths=['unzip-v2.php','wp-content/plugins/esc-table/esc-table.php','wp-content/plugins/esc-table/includes/esc-mini-dependency-contracts.php','wp-content/plugins/esc-visual-builder/includes/section-visibility.php']
 f=b.transport.connect()
 try:
