@@ -1,0 +1,57 @@
+name: Hosting ESC parity phase 1 source QA (NO DEPLOY)
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-esc-port-phase1-qa.txt']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          sha=$(cat requests/hosting-esc-port-phase1-qa.txt)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{steps.pin.outputs.sha}}
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            wp-content/plugins/esc-visual-builder
+            wp-content/mu-plugins/esc-multilingual-admin.php
+            wp-content/mu-plugins/esc-multilingual-product-duplicate.php
+            wp-content/themes/vibe-code-theme/mce.css
+            wp-content/themes/vibe-code-theme/inc/tablepress/html.php
+            wp-content/themes/vibe-code-theme/inc/tablepress/wysiwyg.php
+            wp-content/themes/vibe-code-theme/inc/page/vanbanphaply.php
+          sparse-checkout-cone-mode: false
+      - name: Test exact transplanted features and existing Hosting panel behavior
+        run: |
+          set -euo pipefail
+          php -l backend/wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+          php -l backend/wp-content/plugins/esc-visual-builder/includes/site-config.php
+          php -l backend/wp-content/themes/vibe-code-theme/inc/tablepress/html.php
+          php -l backend/wp-content/themes/vibe-code-theme/inc/tablepress/wysiwyg.php
+          php -l backend/wp-content/themes/vibe-code-theme/inc/page/vanbanphaply.php
+          php -l backend/wp-content/mu-plugins/esc-multilingual-admin.php
+          php -l backend/wp-content/plugins/esc-visual-builder/tests/auto-discovery.test.php
+          php -l backend/wp-content/mu-plugins/esc-multilingual-product-duplicate.php
+          php scripts/hosting/port-esc-page-edit-shortcut.test.php
+          php scripts/hosting/port-esc-page-language-switcher.test.php
+          php scripts/hosting/port-esc-page-legal-button.test.php
+          node scripts/hosting/port-esc-wrapper-css.test.mjs
+          root=backend/wp-content/plugins/esc-visual-builder
+          php "$root/tests/auto-discovery.test.php"
+          php "$root/tests/site-config.test.php"
+          php "$root/tests/panel-parity.test.php"
+          php "$root/tests/panel-render.test.php" > "$RUNNER_TEMP/hosting-port-panel.html"
+          echo HOSTING_ESC_PORT_PHASE1_SOURCE_PASS
