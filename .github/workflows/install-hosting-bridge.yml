@@ -1,5 +1,8 @@
 name: Hosting.org.vn - Install WordPress build bridge
 on:
+  push:
+    branches: [main]
+    paths: ['releases/build-ui.json']
   workflow_dispatch:
     inputs:
       confirm:
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   install:
-    if: inputs.confirm == 'INSTALL_WEBNEW'
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'INSTALL_WEBNEW'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -63,3 +66,64 @@ jobs:
           done
       - name: Install allowlisted bridge and verify signed readback
         run: python3 scripts/hosting/with-hosting-env.py bootstrap.py
+
+  update-build-ui:
+    # A pinned release request updates only JS + PHP of the existing admin plugin.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact Hosting PHP release request
+        id: request
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          req=json.load(open("releases/build-ui.json"))
+          if set(req) != {"base","head"} or any(not re.fullmatch(r"[a-f0-9]{40}", req[k]) for k in req):
+              raise SystemExit("Invalid pinned Hosting UI release")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key,value in req.items():
+                  print(f"{key}={value}", file=out)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.base }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend-base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: ${{ steps.request.outputs.head }}
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: backend-ui
+          persist-credentials: false
+      - name: Verify pinned PHP revision and status regression fixtures
+        working-directory: backend-ui
+        env:
+          EXPECTED_SHA: ${{ steps.request.outputs.head }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          php -l wp-content/plugins/github-trigger/vcs-build-trigger.php
+          node --check wp-content/plugins/github-trigger/vcs-build-trigger.js
+          node --test tests/vcs-build-trigger-status.test.cjs
+      - name: Test two-file deployment and rollback
+        run: python3 scripts/hosting/test_build_ui_release.py
+      - name: Publish only status UI pair, verify hashes and public JS
+        timeout-minutes: 3
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/with-hosting-env.py deploy-build-ui.py

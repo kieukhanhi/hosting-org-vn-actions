@@ -23,6 +23,7 @@ spec.loader.exec_module(signed)
 FRONTEND_LINE = re.compile(r"^\s*(?:export +)?WC_URL_CLIENT=")
 ALLOWED = {
     ("install-delta-endpoint.py",), ("select-delta.py",),
+    ("deploy-build-ui.py",),
     ("prepare.py", "prepare"), ("prepare.py", "package"),
     ("esc-signed-unzip.py", "check"), ("esc-signed-unzip.py", "unpack"),
     ("esc-ftps-upload.py", "probe"), ("esc-ftps-upload.py", "upload"),
