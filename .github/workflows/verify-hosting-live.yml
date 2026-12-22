@@ -26,13 +26,19 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json,re,urllib.request
+          import json,re,urllib.request,urllib.error,time
           req=json.load(open('requests/hosting-live-verification.json'))
           if set(req)!={'commit','release_id','attempt'} or not re.fullmatch('[a-f0-9]{40}',req['commit']) or not re.fullmatch('[0-9]+[.][0-9]+',req['release_id']) or type(req['attempt']) is not int:
               raise SystemExit('Invalid verification request')
           url='https://webnew.hosting.org.vn/hosting-live-release.json?qa='+req['release_id']
-          with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=15) as response:
-              marker=json.load(response)
+          for n in range(3):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=10) as response:
+                      marker=json.load(response)
+                  break
+              except (OSError,urllib.error.URLError):
+                  if n==2: raise
+                  time.sleep(2)
           if marker.get('commit')!=req['commit'] or marker.get('release_id')!=req['release_id']:
               raise SystemExit('Public Live Build baseline does not match expected release')
           print('HOSTING_PUBLIC_LIVE_BASELINE=PASS')
