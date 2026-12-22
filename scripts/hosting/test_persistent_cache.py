@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import random
 from unittest.mock import patch
 import zipfile
 import ftplib
@@ -130,6 +131,7 @@ class FakeFTP:
     def __init__(self, fail_stage=False):
         self.data = {p.CURRENT: b"previous good"}
         self.fail_stage = fail_stage
+        self.written = []
 
     def size(self, name):
         if name not in self.data:
@@ -138,6 +140,7 @@ class FakeFTP:
 
     def storbinary(self, cmd, f, **kwargs):
         self.data[cmd.split()[1]] = f.read()
+        self.written.append(len(self.data[cmd.split()[1]]))
 
     def retrbinary(self, cmd, callback, **kwargs):
         callback(self.data[cmd.split()[1]])
@@ -153,6 +156,9 @@ class FakeFTP:
     def delete(self, name):
         self.data.pop(name)
 
+    def nlst(self):
+        return list(self.data)
+
 
 class PublishTest(unittest.TestCase):
     def test_replacement_and_rollback(self):
@@ -166,6 +172,89 @@ class PublishTest(unittest.TestCase):
             with self.assertRaises(ftplib.error_perm):
                 p.publish(failed, bundle)
             self.assertEqual(failed.data, {p.CURRENT: b"previous good"})
+
+
+class DeltaSnapshotTest(unittest.TestCase):
+    key = b"synthetic fixture key"
+    context = {"source": "fixture", "schema": 1}
+
+    def test_legacy_migration_delta_deletion_and_cumulative_restore(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            d = Path(root_dir)
+            root = d / "legacy"
+            (root / "images").mkdir(parents=True)
+            # Synthetic, poorly compressible sizes comparable to the live cache.
+            large = random.Random(41).randbytes(43 * 1024 * 1024)
+            (root / "images/image.webp").write_bytes(large)
+            (root / "pages.json").write_text('["old page"]')
+            (root / "menus.json").write_text('["menu"]')
+            old = d / "old.bundle"
+            p.create_bundle(root, old, self.key, self.context)
+            ftp = FakeFTP()
+            ftp.data[p.CURRENT] = old.read_bytes()
+            restored = d / "cache"
+            work = d / "work"
+            work.mkdir()
+            state = p.restore_snapshot(ftp, restored, work, self.key, self.context)
+            (restored / "pages.json").write_text('["new page"]')
+            (restored / "menus.json").unlink()
+            service = p.publish_snapshot(ftp, restored, work, self.key, self.context, state, p.snapshot_index(restored))
+            self.assertEqual((service[0], service[2], service[3]), ("delta", 1, 1))
+            self.assertEqual(ftp.written, [service[1]], "unchanged 43 MiB base must not be uploaded")
+            self.assertLess(ftp.written[0], 4096)
+            self.assertNotIn(p.CURRENT, ftp.data)
+            self.assertEqual(ftp.data[p.base_name(state["base"])], old.read_bytes())
+            next_root = d / "next"
+            state2 = p.restore_snapshot(ftp, next_root, work, self.key, self.context)
+            self.assertEqual(p.snapshot_index(restored), p.snapshot_index(next_root))
+            (next_root / "redirects.json").write_text("[]")
+            p.publish_snapshot(ftp, next_root, work, self.key, self.context, state2, p.snapshot_index(next_root))
+            final = d / "final"
+            p.restore_snapshot(ftp, final, work, self.key, self.context)
+            self.assertEqual(p.snapshot_index(next_root), p.snapshot_index(final))
+            self.assertEqual((final / "images/image.webp").read_bytes(), large)
+            print(f"SYNTHETIC_CACHE_TRANSFER full={old.stat().st_size} changed={service[1]}")
+
+    def test_pointer_failure_cannot_replace_previous_valid_snapshot(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            d = Path(root_dir)
+            root = d / "cache"
+            root.mkdir()
+            (root / "pages.json").write_text('["baseline"]')
+            (root / "info.json").write_bytes(random.Random(6).randbytes(8192))
+            work = d / "work"
+            work.mkdir()
+            ftp = FakeFTP()
+            ftp.data.clear()
+            p.publish_snapshot(ftp, root, work, self.key, self.context, None, p.snapshot_index(root))
+            restored = d / "attempt"
+            state = p.restore_snapshot(ftp, restored, work, self.key, self.context)
+            (restored / "pages.json").write_text('["after"]')
+            ftp.fail_stage = True
+            with self.assertRaises(ftplib.error_perm):
+                p.publish_snapshot(ftp, restored, work, self.key, self.context, state, p.snapshot_index(restored))
+            p.restore_snapshot(ftp, d / "after-failure", work, self.key, self.context)
+            self.assertEqual((d / "after-failure/pages.json").read_text(), '["baseline"]')
+
+    def test_corrupt_overlay_and_source_change_never_restore_stale_base(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            d = Path(root_dir)
+            root = d / "cache"
+            root.mkdir()
+            (root / "pages.json").write_text("[]")
+            work = d / "work"
+            work.mkdir()
+            ftp = FakeFTP()
+            ftp.data.clear()
+            p.publish_snapshot(ftp, root, work, self.key, self.context, None, p.snapshot_index(root))
+            with self.assertRaises(ValueError):
+                p.restore_snapshot(ftp, d / "wrong-source", work, self.key, {"source": "different"})
+            good = ftp.data[p.STATE]
+            ftp.data[p.STATE] = good[:-1] + bytes([good[-1] ^ 1])
+            with self.assertRaises(ValueError):
+                p.restore_snapshot(ftp, d / "corrupt", work, self.key, self.context)
+            self.assertFalse((d / "corrupt").exists())
+            self.assertFalse((d / "wrong-source").exists())
 
 
 if __name__ == "__main__":
