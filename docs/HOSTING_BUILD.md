@@ -52,33 +52,40 @@ Missing individual flags default to true and cacheAll defaults to false. Legacy
 Conflicting or invalid values and cacheAll=true fail validation; the latter bypasses
 WordPress change checks and is unsafe for publishing fresh content.
 
-The first build fetches the full WordPress dataset. Subsequent builds restore the
-authenticated private snapshot, then fetch WordPress deltas with the existing Astro
-loaders. Changes to source revision or normalized ENV_FILE invalidate the snapshot.
-The cache contains only approved raw/processed JSON, the category version marker
-and generated images; never .env, credentials, dist, node_modules, or data.json.
-It is stored via certificate-verified FTPS in
-`/domains/webnew.hosting.org.vn/.hosting-incremental-cache-v1/` (mode 700, bundle
-mode 600), outside public_html; it is **not** a GitHub Actions cache or artifact.
-No other website is accessed. The existing FTPS account must permit this directory.
+The first build after migration fetches the full WordPress dataset. Subsequent
+builds restore the exact authenticated snapshot using GitHub Actions Cache,
+like Aqua Thanh Xuân, then fetch WordPress deltas using the existing Astro
+loaders. Changes to source revision, normalized ENV_FILE, or key rotate invalidate
+the snapshot. The cache contains approved raw/processed JSON, version markers
+and generated images, never .env, credentials, dist, node_modules or data.json.
 
-A missing, incompatible, damaged, or inaccessible snapshot triggers a fresh build.
-A stale WordPress API fallback prevents save/publish, rather than acknowledging
-unsynchronized changes. The workflow preserves cached generated images referenced
-by reused processed data and checks the packaged build before saving the cache.
-The private cache is saved and verified before any public deployment; a failed save
-blocks deployment, keeping pending WordPress change logs available. Build-only runs
-also save the private cache, but never deploy the website. Transfers use staged,
-checksum-verified replacement and preserve the previous snapshot on failed promotion.
+Because this repository is public, **only an encrypted, authenticated bundle is
+stored in GitHub Cache**. The existing private credential derives independent
+encryption, ciphertext-authentication, and pointer-authentication keys; no
+plaintext cache or key is exported. The existing private FTPS directory
+`/domains/webnew.hosting.org.vn/.hosting-incremental-cache-v1/` keeps a small,
+signed `github-cache-v3.pointer` containing the exact GitHub cache key and
+fingerprint, not the WordPress dataset. FTPS reads have a 45-second total
+deadline; pointer writes have a separate 60-second deadline.
 
-Use manual workflow dispatch with `deploy=false` and `refresh_cache=true` for an
-explicit cold build without publishing. Normal WordPress builds use the incremental
-cache. Check `HOSTING_CACHE_FLAGS`, `HOSTING_CACHE_RESTORE=HIT/MISS`,
-`HOSTING_CACHE_IMAGES=PASS`, and `HOSTING_CACHE_SAVE=PASS` in the build log.
-A successful first build must precede a meaningful warm-cache timing comparison.
+No prefix/older-key fallback is allowed: an old snapshot could miss changes
+already acknowledged by WordPress. A missing/incompatible/corrupt pointer,
+missing/evicted cache or failed authentication triggers a fresh build. A stale
+WordPress API fallback still blocks save and deploy. Before deployment, an
+unchanged verified snapshot is reused; a changed snapshot is encrypted, saved
+to GitHub, restored by its exact key and independently authenticated/read back.
+Only then is the small signed pointer promoted by verified FTPS. A failure to
+save/read back/publish blocks deploy, preserving pending WordPress change logs.
+Build-only runs may save cache, never deploy. Old FTPS bundles are retained, but their active pointer names are retired by reversible rename before the new pointer is published; they are not read by this workflow. A rollback to the legacy workflow must run with
+`refresh_cache=true` before publishing; never deploy from its stale bundle.
 
-If the Hosting WordPress menu log route returns HTTP 404, discard only the cached menu and require a successful full menu fetch; all other incremental snapshots remain available. After an authenticated restore, identical cache contents are reused without another upload. For changed cache, the workflow compares hashes against a verified full base and transfers only changed files plus a signed list of deletions. A small, verified delta can adopt the current legacy bundle without uploading it again. Each delta is cumulative against one base; restore downloads that base plus one delta (no chain), validates both and only then opens the cache to Astro. Cold/incompatible snapshots and large deltas are compacted into a verified full base. Missing, mismatched or corrupted pieces cause a fresh WordPress fetch rather than reuse of stale data. ASTRO source and environment invalidation remain the same.
-
+Use manual workflow dispatch with `deploy=false` and `refresh_cache=true` for
+a cold build without publishing. Normal WordPress builds use the exact verified
+incremental cache. Check `HOSTING_CACHE_POINTER`, `HOSTING_CACHE_RESTORE`,
+`HOSTING_CACHE_IMAGES`, `HOSTING_CACHE_READBACK` and `HOSTING_CACHE_SAVE`.
+The first migrated build is necessarily cold; benchmark the next warm build.
+If the WordPress menu log route returns HTTP 404, discard only the cached menu
+and require a successful full menu fetch; all other incremental snapshots remain.
 
 ## Build timing and offline delta preview
 
@@ -87,4 +94,5 @@ If the Hosting WordPress menu log route returns HTTP 404, discard only the cache
 - Compare two previously built **local full Hosting ZIPs** with `python3 scripts/hosting/delta_preview.py old.zip new.zip candidate.zip`. The script reports whole-archive sizes and count of reusable assets. It keeps SSR, the homepage and root SEO controls, and omits only eligible client files with identical size and SHA-256. It makes no requests and never sends an archive. Use only test inputs outside public directories.
 - Real Hosting releases prefer delta only when the signed PHP capability and manifest are verified and the validated candidate is at least 1 MiB smaller. Build-only previews report sizes and leave the full ZIP untouched. Missing/invalid inventory or no useful savings automatically keeps the original verified full ZIP. Use manual `force_full_zip=true` or repository Actions variable `HOSTING_FORCE_FULL_ZIP=true` to force the full format. After upload starts, a transfer/activation error fails that run; it does not silently retry a possibly ambiguous activation. Signed receipt, existing receiver integrity checks, and homepage verification stay mandatory.
 
-Cache save logs report `mode=delta|full`, exact `upload_bytes`, and changed/removed file counts relative to the full base. Unchanged snapshots still log `unchanged=true` and skip upload. The full-base download is not optimized by this release. No WordPress or frontend publication is triggered by the cache changes themselves; standard code updates still run the existing Hosting build-only integration check.
+Cache save logs distinguish unchanged reuse and encrypted GitHub snapshot storage. Only the signed pointer travels via FTPS; website release ZIPs retain existing signed delta/activation behavior. No WordPress or frontend publication is triggered by cache changes themselves; standard code updates run the existing Hosting build-only integration check.
+

@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/build-hosting.yml'
       - 'scripts/hosting/persistent_cache.py'
+      - 'scripts/hosting/github_private_cache.py'
   repository_dispatch:
     types: [wp_trigger_build]
   workflow_dispatch:
@@ -104,7 +105,8 @@ jobs:
         run: |
           python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
           python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py probe
-      - name: Restore private incremental cache
+      - name: Read exact private GitHub cache pointer
+        id: cache_pointer
         if: inputs.refresh_cache != true
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
@@ -113,7 +115,37 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: python3 scripts/hosting/with-hosting-env.py persistent_cache.py restore
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer; then
+            rm -f "$RUNNER_TEMP/hosting-cache-v3/restore.pointer"
+            echo "HOSTING_CACHE_POINTER=MISS (bounded FTPS lookup failed)"
+            echo "cache_key=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore encrypted snapshot from GitHub Actions
+        id: encrypted_restore
+        if: steps.cache_pointer.outputs.cache_key != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ${{ runner.temp }}/hosting-cache-v3/snapshot.enc
+          key: ${{ steps.cache_pointer.outputs.cache_key }}
+      - name: Authenticate and decrypt incremental snapshot
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          EXACT_HIT: ${{ steps.encrypted_restore.outputs.cache-hit }}
+        timeout-minutes: 3
+        run: |
+          if [[ "$EXACT_HIT" != true ]]; then
+            rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
+          fi
+          python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.9
@@ -163,7 +195,47 @@ jobs:
           HOSTING_APPLY_DELTA: ${{ github.event_name == 'repository_dispatch' || inputs.deploy == true }}
           HOSTING_FORCE_FULL_ZIP: ${{ inputs.force_full_zip == true || vars.HOSTING_FORCE_FULL_ZIP == 'true' }}
         run: python3 scripts/hosting/with-hosting-env.py select-delta.py
-      - name: Save verified private incremental cache
+      - name: Fingerprint and encrypt changed private cache
+        id: cache_save
+        timeout-minutes: 3
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/with-hosting-env.py github_private_cache.py prepare-save
+      - name: Save only encrypted changed snapshot to GitHub Actions
+        if: steps.cache_save.outputs.save_required == 'true'
+        timeout-minutes: 3
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/hosting-cache-v3/snapshot.enc
+          key: ${{ steps.cache_save.outputs.cache_key }}
+      - name: Require a fresh cache readback
+        if: steps.cache_save.outputs.save_required == 'true'
+        run: rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
+      - name: Read back exact encrypted snapshot
+        id: cache_readback
+        if: steps.cache_save.outputs.save_required == 'true'
+        timeout-minutes: 3
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ${{ runner.temp }}/hosting-cache-v3/snapshot.enc
+          key: ${{ steps.cache_save.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - name: Verify saved cache before committing pointer
+        if: steps.cache_save.outputs.save_required == 'true'
+        timeout-minutes: 3
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          EXACT_HIT: ${{ steps.cache_readback.outputs.cache-hit }}
+        run: |
+          test "$EXACT_HIT" = true
+          python3 scripts/hosting/with-hosting-env.py github_private_cache.py verify-saved
+      - name: Publish verified GitHub cache pointer
+        if: steps.cache_save.outputs.save_required == 'true'
+        timeout-minutes: 2
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
@@ -171,7 +243,7 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: python3 scripts/hosting/with-hosting-env.py persistent_cache.py save
+        run: timeout --signal=TERM --kill-after=5s 60s python3 scripts/hosting/with-hosting-env.py github_private_cache.py publish-pointer
       - name: Deploy protected runtime environment
         if: github.event_name == 'repository_dispatch' || inputs.deploy == true
         env:
@@ -210,4 +282,5 @@ jobs:
         if: always()
         run: |
           rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
-          rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile"
+          rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile" "$RUNNER_TEMP/hosting-cache-v3"
+

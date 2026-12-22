@@ -28,6 +28,9 @@ ALLOWED = {
     ("esc-ftps-upload.py", "probe"), ("esc-ftps-upload.py", "upload"),
     ("esc-runtime-env-ftps.py",), ("bootstrap.py",),
     ("persistent_cache.py", "restore"), ("persistent_cache.py", "save"),
+    ("github_private_cache.py", "read-pointer"), ("github_private_cache.py", "restore"),
+    ("github_private_cache.py", "prepare-save"), ("github_private_cache.py", "verify-saved"),
+    ("github_private_cache.py", "publish-pointer"),
 }
 
 
@@ -72,3 +75,4 @@ if __name__ == "__main__":
     except (ValueError, KeyError, OSError) as exc:
         print("::error::Hosting environment validation failed: " + str(exc), file=sys.stderr)
         sys.exit(1)
+

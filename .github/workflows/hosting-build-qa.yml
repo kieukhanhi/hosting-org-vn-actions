@@ -33,6 +33,9 @@ jobs:
       - name: Test private incremental cache and ENV_FILE flags
         run: python3 scripts/hosting/test_persistent_cache.py
 
+      - name: Test authenticated encrypted GitHub cache and exact pointer
+        run: python3 scripts/hosting/test_github_private_cache.py
+
       - name: Test offline Hosting delta packaging and file parity
         run: python3 scripts/hosting/test_delta_preview.py
 
@@ -77,3 +80,4 @@ jobs:
             exit 0
           fi
           python3 scripts/hosting/dispatch_permission.py
+
