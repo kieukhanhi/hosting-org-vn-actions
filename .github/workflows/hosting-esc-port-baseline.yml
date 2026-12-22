@@ -1,0 +1,52 @@
+name: Hosting ESC feature parity baseline read-only
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-esc-port-baseline.txt']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+      ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: c8d1f17e9a8aff2e9a18ac10125e6d5966533e0e
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          fetch-depth: 80
+          persist-credentials: false
+          sparse-checkout: |
+            wp-content/plugins/esc-visual-builder/esc-visual-builder.php
+            wp-content/plugins/esc-visual-builder/includes/site-config.php
+            wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+            wp-content/mu-plugins/esc-multilingual-admin.php
+            wp-content/themes/vibe-code-theme/mce.css
+            wp-content/themes/vibe-code-theme/inc/tablepress/html.php
+            wp-content/themes/vibe-code-theme/inc/tablepress/wysiwyg.php
+            wp-content/themes/vibe-code-theme/inc/page/vanbanphaply.php
+            wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
+            wp-content/plugins/github-trigger/hosting-live-worker.php
+            wp-content/plugins/github-trigger/hosting-live-scope.php
+            wp-content/plugins/github-trigger/vcs-mini-events.php
+            wp-content/plugins/github-trigger/vcs-hook.php
+          sparse-checkout-cone-mode: false
+      - name: Read actual source hashes, live guard and language page identities
+        env:
+          ENV_FILE: ${{secrets.ENV_FILE}}
+          SOURCE_REPO_PAT: ${{secrets.SOURCE_REPO_PAT}}
+          FTP_SERVER: ${{secrets.FTP_SERVER}}
+          FTP_USERNAME: ${{secrets.FTP_USERNAME}}
+          FTP_PASSWORD: ${{secrets.FTP_PASSWORD}}
+          ESC_FTPS_CA_PEM: ${{secrets.ESC_FTPS_CA_PEM}}
+          WP_ADMIN_USERNAME: ${{secrets.WP_ADMIN_USERNAME}}
+          WP_ADMIN_PASSWORD: ${{secrets.WP_ADMIN_PASSWORD}}
+        run: PYTHONPATH=scripts/hosting python3 scripts/hosting/esc-port-baseline.py

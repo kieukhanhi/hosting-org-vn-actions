@@ -1,0 +1,19 @@
+# ESC updates → webnew.hosting.org.vn — Implementation checklist (22/12/2026)
+
+**Goal:** Transfer the applicable, production-verified ESC.vn updates as independently validated Hosting releases without changing Hosting page/product data, site domains, menu/layout or its production Build Website pipeline.
+
+**Source baseline:** ESC Astro master 05e291e1cef5faabab3a228e866eafcf7a9f2ec7; ESC PHP master as of 20:34 ICT (including Page shortcut, multilingual switcher, visibility, CSS and legal button exclusion).
+**Target:** `kieukhanhi/hosting-org-vn-php/main` c8d1f17e9a8aff2e9a18ac10125e6d5966533e0e, `hosting-org-vn-astro/main` 39b7a3596c631beee71d866cab53311db43b3427, `hosting-org-vn-actions/main` 060f52a9cdbf97b1419296c0792bfeec16beccca.
+**Production:** https://webnew.hosting.org.vn, CMS https://admin.hosting.org.vn. Do not deploy to ESC.vn or use VPS ESC pipeline.
+
+## Checklist
+- [ ] Inventory live file hashes and language groups, signed Live Build release/worker, existing item-AJAX behavior. Identify source-only drift; do not overwrite live changes or import unrelated Product fixes.
+- [ ] Phase 1 — PHP form UX. Reuse current Hosting Builder route and origin integration; Page edit shortcut adjacent to Add Page, language selector adjacent to shortcut using actual origin_page_id/product_lang, current selection and confirmation. Keep legal insertion on Post, remove only on Page. Port localized Home rule inheritance only for explicit known static fields. Share wrapper CSS and badge CSS, keep img markup and individual aspect ratio. Confirm source QA and scoped FTPS. Normalize existing home markup only for identical shared declarations and only with authenticated readback; no unrelated Page content edits.
+- [ ] Phase 2 — Astro safe language header: preserve Hosting's existing decision to hide topbar on its home; identify existing topbar navigation, strip preview-only ticket/query, route existing VN/EN links through authenticated parent. Retain current one-marker and AJAX item update mechanism, verify no frame reload and no duplicate section wrapper, slider retained.
+- [ ] Phase 3 — ESC Table visibility. Port exact global/page ID contract, source-owned edit permission, CAS update/rollback, signed live event and preview mask; adapt `hosting_live_frontend_root` and Hosting client/SSR paths, keep old flags off until compatible production baseline. Add REST metadata if nondefault, preserve public SSG marker even when region hidden. Use private renderer fixtures and actual logged-in UI; only toggle a safe test region if owner-authorized and restore initial state.
+- [ ] Phase 4 — selective Live Build parity: audit old/current Hosting vs ESC canonical case resolver, Product groups, Post dependency contract, old/new dependencies, delete tombstones, exact revision ACK and Full Build fence. Add only missing behavior. Keep independent Hosting signed release/worker; do not copy ESC legacy Mini/VPS, global seasonal/footer exclusions, or ESC-specific data.
+- [ ] Phase 5 — source and integrated regression QA; pinned production Full Build through existing `build-hosting.yml` (not a second pipeline), authenticated cache reuse only if same schema and known exact old→new SHA; public marker and smoke PASS; deploy gated PHP visibility only after compatible Astro release. Test live preview navigation, language selection and form actions, signed Table/Product/Post flow, hide/show restore and slider using appropriate authorized test fixture; never mutate prices or unrelated production records.
+- [ ] Document exact run IDs, commit IDs, production outcomes, remaining limitations; no completion claim without verification.
+
+## Exclusions
+ESC-specific promotional banner/home_07_en content and actual table contents, domains, VPS worker, legacy Mini, theme layout and image.php are not copied. Hosting existing product and translation relations preserved. No React rewrite or change to established full-build/cache architecture. 
