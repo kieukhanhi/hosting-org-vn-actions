@@ -39,7 +39,7 @@ jobs:
       - working-directory: source
         run: pnpm install --frozen-lockfile --prefer-offline
       - working-directory: source
-        run: pnpm exec vitest run src/lib/wordpress/builderSectionDrafts.test.ts src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderHeaderNavLock.test.ts
+        run: pnpm exec vitest run src/lib/wordpress/builderSectionDrafts.test.ts src/lib/wordpress/builderLivePage.test.ts src/lib/wordpress/builderHeaderNavLock.test.ts src/lib/wordpress/builderMarkerContract.test.ts
       - name: Compile actual renderer and run Chromium fixture
         working-directory: source
         run: |
