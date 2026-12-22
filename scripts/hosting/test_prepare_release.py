@@ -1,4 +1,5 @@
 import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ class FakeResponse:
 
 class SmokeTest(unittest.TestCase):
     def test_package_marks_source_and_exact_run(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{**ENV,"ZIP_PATH":"source/upload/escvn.zip"}):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{**ENV,"ZIP_PATH":"source/upload/escvn.zip","RUNNER_TEMP":tmp}):
             old=os.getcwd()
             try:
                 os.chdir(tmp)
@@ -25,11 +26,14 @@ class SmokeTest(unittest.TestCase):
                 Path("source/dist/server").mkdir()
                 Path("source/dist/client/index.html").write_text("<html>fixture</html>")
                 Path("source/dist/server/entry.mjs").write_text("export {}")
+                Path("hosting-live-preflight.json").write_text(json.dumps({"epoch":"e"*32,"groups":[123],"tables":["home_00"]}))
                 with patch.object(prepare.signed,"configuration",return_value={"host":"webnew.hosting.org.vn"}), \
                      patch.object(prepare.signed,"release_zip"):
                     prepare.package()
                 with ZipFile("source/upload/escvn.zip") as archive:
                     data=archive.read("client/index.html")
+                    live=json.loads(archive.read("client/hosting-live-release.json"))
+                self.assertEqual({"commit":"c"*40,"release_id":"1234.2","live_epoch":"e"*32},live)
                 self.assertIn(b"<!-- hosting-build:"+b"c"*40+b" -->",data)
                 self.assertIn(b"<!-- hosting-release:1234.2 -->",data)
             finally: os.chdir(old)
