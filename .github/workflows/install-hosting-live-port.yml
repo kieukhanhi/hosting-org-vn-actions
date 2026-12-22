@@ -25,7 +25,7 @@ jobs:
           python3 - <<'PY'
           import json,os,re
           data=json.load(open("releases/hosting-live-php.json"))
-          if set(data)!={"head"} or not re.fullmatch("[0-9a-f]{40}",data["head"]):
+          if set(data)!={"head","attempt"} or not re.fullmatch("[0-9a-f]{40}",data["head"]) or type(data["attempt"]) is not int or data["attempt"]<1:
               raise SystemExit("Invalid pinned Live Build PHP revision")
           with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("head="+data["head"],file=out)
           PY
@@ -66,7 +66,7 @@ jobs:
           python3 scripts/hosting/test_live_port_release.py
           for f in backend-live/wp-content/plugins/github-trigger/hosting-live-*.php backend-live/wp-content/plugins/github-trigger/vcs-{hook,mini-events,build-trigger}.php backend-live/unzip-v2.php backend-live/esc-delta.php; do php -l "$f" || exit 1; done
           php backend-live/tests/hosting-live-port-test.php
-          node --test backend-live/tests/vcs-build-trigger-status.test.cjs
+          (cd backend-live && node --test tests/vcs-build-trigger-status.test.cjs)
       - name: Scoped install and signed off-state readback
         timeout-minutes: 4
         env:
