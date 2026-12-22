@@ -15,3 +15,18 @@ try:
   bb=io.BytesIO();f.retrbinary('RETR '+remote,bb.write);raw=bb.getvalue();local=pathlib.Path('backend')/p
   print('HOSTING_PRE_LIVE_FILE',json.dumps({'path':p,'installed':True,'sha256':hashlib.sha256(raw).hexdigest(),'main_equal':local.is_file() and raw==local.read_bytes()}))
 finally:f.close()
+
+# Read-only nested-table diagnosis: print identities/counts only, never content.
+import urllib.request,re
+root='https://admin.hosting.org.vn'
+def fetch_json(url):
+ with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Hosting-QA','Cache-Control':'no-cache'}),timeout=25) as response:return json.load(response)
+parent=fetch_json(root+'/wp-json/tablepress/v1/table/home_00')
+children=sorted({v for item in parent.get('items',[]) for k,v in item.items() if k.startswith('shortcode-') and isinstance(v,str) and re.fullmatch('[a-zA-Z0-9_-]{1,80}',v)})
+for child in children:
+ t=fetch_json(root+'/wp-json/tablepress/v1/table/'+child);print('HOSTING_NESTED_CMS',json.dumps({'parent':'home_00','child':child,'exists':t.get('success'),'items':len(t.get('items',[]))}))
+for route in ('/data/page-default.json','/data/page-trang-chu.json'):
+ try:
+  page=fetch_json('https://webnew.hosting.org.vn'+route)
+  print('HOSTING_NESTED_PUBLISHED',json.dumps({'page':page.get('id'),'slug':page.get('slug'),'shortcodes':[i.get('shortcode') for i in page.get('contents',[]) if i.get('shortcode')],'child_direct_in_html':[c for c in children if '[table id='+c+' /]' in page.get('content','')]}));break
+ except Exception as e:print('HOSTING_NESTED_SNAPSHOT_UNAVAILABLE',type(e).__name__)
