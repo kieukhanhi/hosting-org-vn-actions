@@ -54,6 +54,13 @@ def package() -> None:
     # Public, nonvisual marker proves the deployed homepage belongs to this run.
     with (root / "client/index.html").open("a", encoding="utf-8") as f:
         f.write("\n" + marker + "\n<!-- hosting-release:" + release_id() + " -->\n")
+    preflight=Path(os.environ["RUNNER_TEMP"])/"hosting-live-preflight.json"
+    if not preflight.is_file():
+        raise RuntimeError("Hosting Live Build preflight is missing")
+    live_epoch=json.loads(preflight.read_text())["epoch"]
+    (root/"client"/"hosting-live-release.json").write_text(json.dumps({
+        "commit":commit,"release_id":release_id(),"live_epoch":live_epoch
+    },sort_keys=True))
     archive = Path(os.environ["ZIP_PATH"])
     archive.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=6) as z:
@@ -106,4 +113,5 @@ if __name__ == "__main__":
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         print("::error::" + str(exc), file=sys.stderr)
         sys.exit(1)
+
 

@@ -179,6 +179,21 @@ def main() -> None:
         result = post(c, request)
         if sys.argv[1] == "check-dispatch":
             validate_wordpress_dispatch_receipt(result)
+        elif os.environ.get("RUNNER_TEMP"):
+            epoch=result.get("hosting_live_epoch")
+            groups=result.get("hosting_live_groups",[])
+            tables=result.get("hosting_live_tables",[])
+            if epoch is not None and (not isinstance(epoch,str) or not re.fullmatch("[a-f0-9]{32}",epoch)):
+                raise RuntimeError("Invalid Hosting Live Build preflight epoch")
+            if not isinstance(groups,list) or not isinstance(tables,list):
+                raise RuntimeError("Invalid Hosting Live Build preflight scope")
+            if any(type(i) is not int or i<=0 for i in groups) or any(not isinstance(i,str) or not re.fullmatch("[a-z0-9_-]{1,80}",i) for i in tables):
+                raise RuntimeError("Invalid Hosting Live Build preflight scope")
+            state=Path(os.environ["RUNNER_TEMP"])/"hosting-live-preflight.json"
+            fd=os.open(state,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+            with os.fdopen(fd,"w") as out:
+                json.dump({"epoch":epoch,"groups":groups,"tables":tables},out)
+
         print("ESC_SIGNED_UNZIP_PREFLIGHT=PASS")
         return
     path = Path(os.environ.get("ZIP_PATH", "source/upload/escvn.zip"))
@@ -205,3 +220,4 @@ if __name__ == "__main__":
     except (ValueError, RuntimeError, OSError, KeyError) as e:
         print("::error::HOSTING signed deploy failed (" + type(e).__name__ + "): " + str(e), file=sys.stderr)
         sys.exit(1)
+

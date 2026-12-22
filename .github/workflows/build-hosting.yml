@@ -98,7 +98,6 @@ jobs:
       - name: Preflight signed WordPress target
         id: signed_preflight
         background: true
-        if: github.event_name == 'repository_dispatch' || inputs.deploy == true || github.event_name == 'push'
         timeout-minutes: 2
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
@@ -203,6 +202,8 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/hosting-build.log"
           install -d -m 700 "$RUNNER_TEMP/hosting-node-compile"
           export NODE_COMPILE_CACHE="$RUNNER_TEMP/hosting-node-compile"
+          export HOSTING_LIVE_PREFLIGHT="$RUNNER_TEMP/hosting-live-preflight.json"
+          test -s "$HOSTING_LIVE_PREFLIGHT"
           TIMEFORMAT='HOSTING_PHASE_ASTRO_SECONDS=%3R'
           time pnpm run build-git 2>&1 | tee "$RUNNER_TEMP/hosting-build.log"
       - name: Verify fresh data and retain referenced cached images
@@ -320,4 +321,5 @@ jobs:
           rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
           rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile" "$RUNNER_TEMP/hosting-cache-v3"
           rm -f "$RUNNER_TEMP/hosting-delta-inventory-v1.json"
+
 
