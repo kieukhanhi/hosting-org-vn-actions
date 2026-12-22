@@ -43,6 +43,20 @@ class ParallelBuildTest(unittest.TestCase):
         self.assertIn('if [[ "$REFRESH_CACHE" == true ]]',p)
         self.assertIn('echo "cache_key=" >> "$GITHUB_OUTPUT"',p)
 
+    def test_delta_inventory_prefetch_is_optional_and_joined_before_selection(self):
+        before,_ = step("Wait for production preflight before Astro")
+        prefetch,body = step("Prefetch signed delta inventory while Astro builds")
+        astro,_ = step("Build Astro with incremental WordPress data")
+        package,_ = step("Package and validate full release")
+        joined,wait = step("Wait for prefetched delta inventory")
+        select,_ = step("Compare full ZIP with signed Hosting delta")
+        self.assertTrue(before < prefetch < astro < package < joined < select)
+        self.assertIn("background: true",body)
+        self.assertIn("continue-on-error: true",body)
+        self.assertIn("select-delta.py prefetch",body)
+        self.assertIn("inputs.force_full_zip != true",body)
+        self.assertIn("wait-all:",wait)
+
     def test_existing_release_safety_unchanged(self):
         _, cache = step("Publish verified GitHub cache pointer")
         cache_i,_ = step("Publish verified GitHub cache pointer")

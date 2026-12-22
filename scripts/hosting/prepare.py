@@ -34,6 +34,13 @@ def prepare() -> None:
     print("HOSTING_BUILD_ENV=PASS (website and WordPress origin verified)")
 
 
+def release_id() -> str:
+    run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
+    if not re.fullmatch(r"[0-9]+", run) or not re.fullmatch(r"[0-9]+", attempt):
+        raise ValueError("Invalid release run identity")
+    return run + "." + attempt
+
+
 def package() -> None:
     config = signed.configuration()
     commit = os.environ["ESC_DEPLOY_COMMIT"]
@@ -46,7 +53,7 @@ def package() -> None:
     marker = "<!-- hosting-build:" + commit + " -->"
     # Public, nonvisual marker proves the deployed homepage belongs to this run.
     with (root / "client/index.html").open("a", encoding="utf-8") as f:
-        f.write("\n" + marker + "\n")
+        f.write("\n" + marker + "\n<!-- hosting-release:" + release_id() + " -->\n")
     archive = Path(os.environ["ZIP_PATH"])
     archive.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=6) as z:
@@ -69,19 +76,26 @@ def smoke() -> None:
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("Invalid release marker")
     expected = ("<!-- hosting-build:" + commit + " -->").encode()
-    url = "https://webnew.hosting.org.vn/?hosting-build=" + commit
+    release = release_id()
+    expected_release = ("<!-- hosting-release:" + release + " -->").encode()
+    url = "https://webnew.hosting.org.vn/?hosting-build=" + commit + "&hosting-release=" + release
     opener = signed.build_opener(signed.RejectRedirect())
     deadline = time.monotonic() + 180
+    attempts = 0
     while time.monotonic() < deadline:
+        attempts += 1
         try:
-            with opener.open(Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "Hosting-Build-QA"}), timeout=20) as response:
-                if response.status == 200 and expected in response.read(8 * 1024 * 1024):
-                    print("HOSTING_LIVE=PASS commit=" + commit[:12])
+            with opener.open(Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "Hosting-Build-QA"}), timeout=min(20, max(0.1, deadline-time.monotonic()))) as response:
+                body = response.read(8 * 1024 * 1024)
+                if response.status == 200 and expected in body and expected_release in body:
+                    print("HOSTING_LIVE=PASS commit=" + commit[:12] + " release=" + release)
                     return
         except OSError:
             pass
-        time.sleep(5)
-    raise RuntimeError("Archive activated but live homepage has not returned this source SHA; inspect Node.js restart/cache")
+        # Quick readiness retries during the normal restart window, then
+        # return to the existing low-rate polling if activation is delayed.
+        time.sleep(min(2 if attempts <= 4 else 5, max(0, deadline-time.monotonic())))
+    raise RuntimeError("Archive activated but live homepage has not returned this exact release; inspect Node.js restart/cache")
 
 
 if __name__ == "__main__":
@@ -92,3 +106,4 @@ if __name__ == "__main__":
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         print("::error::" + str(exc), file=sys.stderr)
         sys.exit(1)
+

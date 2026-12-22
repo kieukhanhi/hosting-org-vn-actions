@@ -45,6 +45,9 @@ jobs:
       - name: Test signed delta archive selection and full fallback
         run: python3 scripts/hosting/test_select_delta.py
 
+      - name: Test exact release marker and readiness polling
+        run: python3 scripts/hosting/test_prepare_release.py
+
   ftps-certificate:
     # Read-only integration check with no FTP user/password and no deploy.
     if: github.event_name == 'push'

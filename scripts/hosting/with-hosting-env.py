@@ -22,7 +22,7 @@ signed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(signed)
 FRONTEND_LINE = re.compile(r"^\s*(?:export +)?WC_URL_CLIENT=")
 ALLOWED = {
-    ("install-delta-endpoint.py",), ("select-delta.py",),
+    ("install-delta-endpoint.py",), ("select-delta.py",), ("select-delta.py", "prefetch"),
     ("deploy-build-ui.py",),
     ("prepare.py", "prepare"), ("prepare.py", "package"),
     ("esc-signed-unzip.py", "check"), ("esc-signed-unzip.py", "unpack"),

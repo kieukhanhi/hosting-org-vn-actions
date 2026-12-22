@@ -183,6 +183,18 @@ jobs:
           python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
       - name: Wait for production preflight before Astro
         wait-all:
+      # Signed inventory is read-only and the receiver still verifies every
+      # reused byte. Prefetch under the same production concurrency lock.
+      - name: Prefetch signed delta inventory while Astro builds
+        id: delta_inventory
+        background: true
+        if: inputs.skip_package != true && inputs.force_full_zip != true && vars.HOSTING_FORCE_FULL_ZIP != 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+        run: python3 scripts/hosting/with-hosting-env.py select-delta.py prefetch
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash
@@ -209,6 +221,8 @@ jobs:
           TIMEFORMAT='HOSTING_PHASE_PACKAGE_SECONDS=%3R'
           time python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait for prefetched delta inventory
+        wait-all:
       - name: Compare full ZIP with signed Hosting delta
         if: inputs.skip_package != true
         env:
@@ -305,4 +319,5 @@ jobs:
         run: |
           rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
           rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile" "$RUNNER_TEMP/hosting-cache-v3"
+          rm -f "$RUNNER_TEMP/hosting-delta-inventory-v1.json"
 
