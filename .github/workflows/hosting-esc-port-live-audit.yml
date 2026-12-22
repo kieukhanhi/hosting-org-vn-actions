@@ -18,7 +18,14 @@ jobs:
           persist-credentials: false
       - id: source
         run: |
-          if grep -q '^mode=ai_admin
+          if grep -Fxq 'mode=ai_admin' requests/hosting-esc-port-live-audit.txt; then
+            echo 'sha=2005f4a2892600a020e66f8af005c0d7e04a9dc2' >> "$GITHUB_OUTPUT"
+          else
+            echo 'sha=090651996799d0e98ea8a7c737d7af16a638d1fe' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
           ref: ${{ steps.source.outputs.sha }}
           token: ${{secrets.SOURCE_REPO_PAT}}
           path: backend
@@ -30,31 +37,6 @@ jobs:
             wp-content/mu-plugins/esc-ai-admin-agent.php
             wp-content/mu-plugins/esc-ai-key-manager.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
-            wp-content/plugins/esc-table/esc-table.php
-            wp-content/plugins/esc-table/includes/esc-mini-dependency-contracts.php
-          sparse-checkout-cone-mode: false
-      - env:
-          ENV_FILE: ${{secrets.ENV_FILE}}
-          SOURCE_REPO_PAT: ${{secrets.SOURCE_REPO_PAT}}
-          FTP_SERVER: ${{secrets.FTP_SERVER}}
-          FTP_USERNAME: ${{secrets.FTP_USERNAME}}
-          FTP_PASSWORD: ${{secrets.FTP_PASSWORD}}
-          ESC_FTPS_CA_PEM: ${{secrets.ESC_FTPS_CA_PEM}}
-        run: PYTHONPATH=scripts/hosting python3 scripts/hosting/esc-port-live-audit.py
- requests/hosting-esc-port-live-audit.txt; then
-            echo 'sha=2005f4a2892600a020e66f8af005c0d7e04a9dc2' >> "$GITHUB_OUTPUT"
-          else
-            echo 'sha=090651996799d0e98ea8a7c737d7af16a638d1fe' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/checkout@v4
-        with:
-          repository: kieukhanhi/hosting-org-vn-php
-          ref: 090651996799d0e98ea8a7c737d7af16a638d1fe
-          token: ${{secrets.SOURCE_REPO_PAT}}
-          path: backend
-          persist-credentials: false
-          sparse-checkout: |
-            unzip-v2.php
             wp-content/plugins/esc-table/esc-table.php
             wp-content/plugins/esc-table/includes/esc-mini-dependency-contracts.php
           sparse-checkout-cone-mode: false
