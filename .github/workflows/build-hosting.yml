@@ -93,22 +93,22 @@ jobs:
         run: python3 scripts/hosting/with-hosting-env.py prepare.py prepare
       - name: Load cache flags from private ENV_FILE
         run: python3 scripts/hosting/persistent_cache.py configure
-      - name: Preflight signed WordPress and FTPS target (deploy only)
-        if: github.event_name == 'repository_dispatch' || inputs.deploy == true
+      # These checks are read-only. Keep both mandatory before Astro/any deploy,
+      # but overlap independent network I/O with dependency/cache preparation.
+      - name: Preflight signed WordPress target
+        id: signed_preflight
+        background: true
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true || github.event_name == 'push'
+        timeout-minutes: 2
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
-        run: |
-          python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
-          python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py probe
+        run: python3 scripts/hosting/with-hosting-env.py esc-signed-unzip.py check
       - name: Read exact private GitHub cache pointer
         id: cache_pointer
-        if: inputs.refresh_cache != true
+        background: true
         env:
+          REFRESH_CACHE: ${{ inputs.refresh_cache == true }}
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -119,11 +119,46 @@ jobs:
         timeout-minutes: 2
         run: |
           set -euo pipefail
+          if [[ "$REFRESH_CACHE" == true ]]; then
+            echo "cache_key=" >> "$GITHUB_OUTPUT"
+            echo "HOSTING_CACHE_POINTER=SKIP explicit refresh"
+            exit 0
+          fi
           if ! timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer; then
             rm -f "$RUNNER_TEMP/hosting-cache-v3/restore.pointer"
             echo "HOSTING_CACHE_POINTER=MISS (bounded FTPS lookup failed)"
             echo "cache_key=" >> "$GITHUB_OUTPUT"
           fi
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - name: Install locked dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          TIMEFORMAT='HOSTING_PHASE_DEPENDENCIES_SECONDS=%3R'
+          time pnpm install --frozen-lockfile --prefer-offline
+      - name: Wait for exact cache pointer
+        wait: cache_pointer
+      - name: Preflight FTPS target
+        id: ftps_preflight
+        background: true
+        if: github.event_name == 'repository_dispatch' || inputs.deploy == true || github.event_name == 'push'
+        timeout-minutes: 2
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: python3 scripts/hosting/with-hosting-env.py esc-ftps-upload.py probe
       - name: Restore encrypted snapshot from GitHub Actions
         id: encrypted_restore
         if: steps.cache_pointer.outputs.cache_key != ''
@@ -146,21 +181,8 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
           python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9.15.9
-          run_install: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: pnpm
-          cache-dependency-path: source/pnpm-lock.yaml
-      - name: Install locked dependencies
-        working-directory: source
-        shell: bash
-        run: |
-          TIMEFORMAT='HOSTING_PHASE_DEPENDENCIES_SECONDS=%3R'
-          time pnpm install --frozen-lockfile --prefer-offline
+      - name: Wait for production preflight before Astro
+        wait-all:
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash

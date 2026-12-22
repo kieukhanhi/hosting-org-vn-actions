@@ -96,3 +96,7 @@ and require a successful full menu fetch; all other incremental snapshots remain
 
 Cache save logs distinguish unchanged reuse and encrypted GitHub snapshot storage. Only the signed pointer travels via FTPS; website release ZIPs retain existing signed delta/activation behavior. No WordPress or frontend publication is triggered by cache changes themselves; standard code updates run the existing Hosting build-only integration check.
 
+
+### Parallel build preparation
+
+The read-only signed WordPress preflight and private cache pointer lookup now overlap locked dependency installation. The FTPS target probe starts only after the cache-pointer FTPS session has ended, and overlaps encrypted cache download and authentication. Both mandatory preflights must finish successfully before Astro starts; the pointer still has its original bounded miss fallback. An explicit refresh never fetches a cached pointer. Main push integration builds exercise the read-only preflight but do not deploy. Public release ordering, cache verification before deployment, signed archive verification, runtime environment protection, activation and smoke remain unchanged.

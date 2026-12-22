@@ -39,6 +39,9 @@ jobs:
       - name: Test offline Hosting delta packaging and file parity
         run: python3 scripts/hosting/test_delta_preview.py
 
+      - name: Test parallel preflight barriers and deployment guard order
+        run: python3 scripts/hosting/test_build_parallelism.py
+
       - name: Test signed delta archive selection and full fallback
         run: python3 scripts/hosting/test_select_delta.py
 
