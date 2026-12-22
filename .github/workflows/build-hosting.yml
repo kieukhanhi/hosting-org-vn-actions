@@ -98,7 +98,6 @@ jobs:
       - name: Preflight signed WordPress target
         id: signed_preflight
         background: true
-        if: github.event_name == 'repository_dispatch' || inputs.deploy == true || github.event_name == 'push'
         timeout-minutes: 2
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
@@ -128,6 +127,16 @@ jobs:
             rm -f "$RUNNER_TEMP/hosting-cache-v3/restore.pointer"
             echo "HOSTING_CACHE_POINTER=MISS (bounded FTPS lookup failed)"
             echo "cache_key=" >> "$GITHUB_OUTPUT"
+          fi
+          # This one approved source transition changes presentation and Live Build
+          # plumbing, not the WordPress cache schema. Reuse only the authenticated
+          # exact previous production snapshot and only for this exact new SHA.
+          if [[ ! -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" && "$ESC_DEPLOY_COMMIT" == "d16898dbb5a1f896e29fb7de68777acc0c4be503" ]]; then
+            if ESC_DEPLOY_COMMIT=f402b3b253550278cad2620b7245a5c982d34e32 timeout --signal=TERM --kill-after=5s 45s python3 scripts/hosting/with-hosting-env.py github_private_cache.py read-pointer &&
+              [[ -s "$RUNNER_TEMP/hosting-cache-v3/restore.pointer" ]]; then
+              echo "cache_source=f402b3b253550278cad2620b7245a5c982d34e32" >> "$GITHUB_OUTPUT"
+              echo "HOSTING_CACHE_MIGRATION=VERIFIED_BASELINE"
+            fi
           fi
       - uses: pnpm/action-setup@v4
         with:
@@ -175,12 +184,21 @@ jobs:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           SOURCE_REPO_PAT: ${{ secrets.SOURCE_REPO_PAT }}
           EXACT_HIT: ${{ steps.encrypted_restore.outputs.cache-hit }}
+          CACHE_SOURCE: ${{ steps.cache_pointer.outputs.cache_source }}
         timeout-minutes: 3
         run: |
           if [[ "$EXACT_HIT" != true ]]; then
             rm -f "$RUNNER_TEMP/hosting-cache-v3/snapshot.enc"
           fi
-          python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
+          if [[ -n "$CACHE_SOURCE" ]]; then
+            [[ "$CACHE_SOURCE" == f402b3b253550278cad2620b7245a5c982d34e32 && "$ESC_DEPLOY_COMMIT" == "d16898dbb5a1f896e29fb7de68777acc0c4be503" ]] || exit 1
+            ESC_DEPLOY_COMMIT="$CACHE_SOURCE" python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
+            # New source owns its own independently fingerprinted and verified
+            # cache bundle; never publish a pointer under the old source identity.
+            rm -f "$RUNNER_TEMP/hosting-cache-v3/restored.pointer"
+          else
+            python3 scripts/hosting/with-hosting-env.py github_private_cache.py restore
+          fi
       - name: Wait for production preflight before Astro
         wait-all:
       # Signed inventory is read-only and the receiver still verifies every
@@ -203,6 +221,8 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/hosting-build.log"
           install -d -m 700 "$RUNNER_TEMP/hosting-node-compile"
           export NODE_COMPILE_CACHE="$RUNNER_TEMP/hosting-node-compile"
+          export HOSTING_LIVE_PREFLIGHT="$RUNNER_TEMP/hosting-live-preflight.json"
+          test -s "$HOSTING_LIVE_PREFLIGHT"
           TIMEFORMAT='HOSTING_PHASE_ASTRO_SECONDS=%3R'
           time pnpm run build-git 2>&1 | tee "$RUNNER_TEMP/hosting-build.log"
       - name: Verify fresh data and retain referenced cached images
@@ -320,4 +340,5 @@ jobs:
           rm -f source/.env source/upload/escvn.zip source/upload/escvn.delta.tmp.zip "$RUNNER_TEMP/hosting-build.log"
           rm -rf source/.cache "$RUNNER_TEMP/hosting-node-compile" "$RUNNER_TEMP/hosting-cache-v3"
           rm -f "$RUNNER_TEMP/hosting-delta-inventory-v1.json"
+
 

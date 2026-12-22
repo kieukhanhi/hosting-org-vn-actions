@@ -23,7 +23,7 @@ FLAGS = ("cacheAll", "cachePage", "cacheProduct", "cacheTablePress",
 RAW = {"pages.json", "pages-processed.json", "info.json", "products.json",
        "products-processed.json", "tablepress.json", "tablepress-processed.json",
        "icons.json", "menus.json", "redirects.json", "product-categories.json",
-       "product-categories.version"}
+       "product-categories.version", "hosting-live-epoch.json"}
 IMAGE_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".svg", ".ico"}
 PRIVATE = "/domains/webnew.hosting.org.vn/.hosting-incremental-cache-v1"
 CURRENT = "current.bundle"
@@ -581,3 +581,4 @@ if __name__ == "__main__":
     except (ValueError, RuntimeError, OSError, KeyError) as exc:
         print("::error::" + str(exc), file=sys.stderr)
         sys.exit(1)
+

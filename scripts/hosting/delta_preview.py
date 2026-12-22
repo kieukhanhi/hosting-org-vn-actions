@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 MARKER = 'esc-delta-manifest.json'
 REQUIRED = {'client/index.html', 'server/entry.mjs', 'esc-release.json'}
-ALWAYS = {'index.html', 'robots.txt', 'sitemap.xml', 'llms.txt'}
+ALWAYS = {'index.html', 'robots.txt', 'sitemap.xml', 'llms.txt', 'hosting-live-release.json'}
 ASSET = re.compile(r'\.(?:html|css|js|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|pdf|webmanifest)$')
 PART = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*')
 
@@ -111,3 +111,4 @@ if __name__ == '__main__':
         parser.add_argument(field, type=Path)
     args = parser.parse_args()
     print(json.dumps(candidate(args.previous, args.current, args.output), sort_keys=True))
+
