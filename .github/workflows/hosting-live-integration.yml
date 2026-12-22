@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-astro
-          ref: bc38f57328115f0b35f84606d2f6bbd166058466
+          ref: 59c58fa531609627c2bfdd66d763aac667766bbf
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: source
           persist-credentials: false
@@ -144,6 +144,12 @@ jobs:
         wait-all:
       # Signed inventory is read-only and the receiver still verifies every
       # reused byte. Prefetch under the same production concurrency lock.
+      - name: Install isolated QA browser
+        id: browser_install
+        background: true
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hosting-live-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/hosting-live-browser/node_modules/.bin/playwright" install chromium
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash
@@ -172,9 +178,11 @@ jobs:
           TIMEFORMAT='HOSTING_PHASE_PACKAGE_SECONDS=%3R'
           time python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify live manifest and private renderer
+      - name: Wait for isolated QA browser
+        wait: browser_install
+      - name: Verify live manifest, private renderer and browser slider
         working-directory: source
-        run: node scripts/hosting-live-integration.mjs
+        run: PLAYWRIGHT_PACKAGE="$RUNNER_TEMP/hosting-live-browser/node_modules/playwright" node scripts/hosting-live-integration.mjs
       - name: Remove environment, ZIP and private cache
         if: always()
         run: |
