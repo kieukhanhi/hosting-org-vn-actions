@@ -74,10 +74,79 @@ def nested_builder_main(req):
   print('HOSTING_NESTED_PHP_DEPLOY_PASS files='+str(len(files)))
  finally:ftp.close()
 
+
+def ai_admin_main(req):
+ # Code-only admin assistant release. Never read, upload or migrate private vault files.
+ import tempfile,subprocess,urllib.error,re
+ mu='wp-content/mu-plugins/'
+ files=tuple(mu+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php'))
+ assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ for p,data in new.items():
+  assert data.startswith(b'<?php') and 0<len(data)<1024*1024
+  assert not re.search(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{25,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9_-]{25,})',data),'Credential-like literal in source; stop'
+  subprocess.run(['php','-l',str(Path('backend-live')/p)],check=True)
+ ftp=b.transport.connect()
+ try:
+  def presence():
+   return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
+  private_before=presence()
+  old={}
+  for p in files:
+   remote=live.LIVE+p
+   actual=live.current(ftp,remote)
+   expected=req['predecessors'].get(p)
+   assert actual==expected,'Production code predecessor mismatch: '+p
+   if actual is None:old[p]=None
+   else:
+    buf=io.BytesIO();ftp.retrbinary('RETR '+remote,buf.write);old[p]=buf.getvalue()
+    assert sha(old[p])==expected
+  # Existing public Agent/Planner is not updated. Prove the new manager can be
+  # loaded with the exact installed Planner class without WordPress or credentials.
+  with tempfile.TemporaryDirectory() as tmp:
+   planner=Path(tmp)/'Planner.php'
+   buf=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+mu+'esc-agent/src/Core/Planner.php',buf.write)
+   planner.write_bytes(buf.getvalue())
+   assert sha(planner.read_bytes())==req['planner_sha256'],'Public Planner source changed'
+   runner=Path(tmp)/'check.php'
+   runner.write_text("<?php\\ndefine('ABSPATH',__DIR__.'/');function add_action(...$x){}\\nrequire $argv[1];require $argv[2];\\nif(!method_exists('EscAgentLLMTransport','askAdmin'))exit(2);echo 'HOSTING_AI_INSTALLED_PLANNER_COMPAT_PASS\\n';")
+   subprocess.run(['php',str(runner),str(planner),str(Path('backend-live')/files[1])],check=True)
+  live.FILES=files;live.NEW=tuple(p for p in files if old[p] is None)
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as z:
+   for p,data in old.items():
+    if data is not None:z.writestr(p,data)
+   z.writestr('manifest.json',json.dumps({p:sha(data) if data is not None else None for p,data in old.items()}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-ai-admin-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled')
+   routes=json.loads(get('https://admin.hosting.org.vn/wp-json/?hosting_ai_release=1'))['routes']
+   for suffix in ('/bootstrap','/chat','/action','/conversations'):
+    assert '/esc-ai-agent/v1'+suffix in routes,'Missing authenticated ESC AI route '+suffix
+   assert '/mcp/esc-ai-content' not in routes,'Unexpected new external MCP endpoint'
+   try:
+    get('https://admin.hosting.org.vn/wp-json/esc-ai-agent/v1/bootstrap?hosting_ai_release=1')
+   except urllib.error.HTTPError as exc:
+    assert exc.code in (401,403),'Unexpected anonymous response'
+   else:raise RuntimeError('ESC AI bootstrap exposed without authentication')
+   assert presence()==private_before,'Private vault existence changed'
+   print('HOSTING_AI_ADMIN_RUNTIME_PASS anonymous_denied=1 private_vault_unchanged=1 external_mcp=off')
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_AI_ADMIN_PHP_DEPLOY_PASS files='+str(len(files)))
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
+ if req.get('mode')=='ai_admin':return ai_admin_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
  assert get('https://webnew.hosting.org.vn/esc-section-visibility-v1.txt?port=1')==b'ESC_SECTION_VISIBILITY=1\n'
