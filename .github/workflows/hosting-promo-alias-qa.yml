@@ -1,0 +1,27 @@
+name: Hosting home alias promotion snapshot regression
+on:
+  push:
+    branches: ['qa/promo-banner-static-20261223']
+    paths: ['.github/workflows/hosting-promo-alias-qa.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: c10a7882734f531579512cda35ba18867971e076
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      - run: pnpm exec vitest run src/lib/wordpress/previewSnapshot.promotions.test.ts src/lib/promotions/smartPromotionBanner.behavior.test.ts src/lib/promotions/smartPromotionData.test.ts
