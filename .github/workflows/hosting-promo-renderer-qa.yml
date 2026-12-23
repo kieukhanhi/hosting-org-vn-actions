@@ -1,0 +1,62 @@
+name: Hosting actual Astro promotion renderer fixture (no deploy)
+on:
+  push:
+    branches: ['qa/promo-banner-static-20261223']
+    paths: ['.github/workflows/hosting-promo-renderer-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: fb053a5911a76e3851daa9d63717970a8286d3d0
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: b8b16645b7be7482dad67d430dcd751af6df8f12
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            wp-includes
+            wp-content/plugins/github-trigger
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+      - working-directory: source
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - run: cp scripts/hosting/hosting-promo-renderer.test.ts source/scripts/
+      - working-directory: source
+        run: pnpm exec vitest run scripts/hosting-promo-renderer.test.ts src/lib/promotions/smartPromotionBanner.behavior.test.ts src/lib/promotions/smartPromotionData.test.ts
+      - name: Pass actual component markup through PHP publication parser
+        run: |
+          php <<'PHP'
+          <?php
+          require 'backend/wp-includes/class-wp-token-map.php';
+          foreach(glob('backend/wp-includes/html-api/*.php') as $f){if(preg_match('~/(?:class-wp-html-processor|class-wp-html-processor-state)\.php$~',$f))continue;require_once $f;}
+          function wp_kses_uri_attributes(){return ['src','href'];}
+          function esc_url($url){return $url;}
+          function wp_has_noncharacters($s){return false;}
+          require 'backend/wp-content/plugins/github-trigger/hosting-live-publish.php';
+          $raw=file_get_contents('/tmp/hosting-real-promo-render.html');
+          $map=static fn($u)=>$u==='https://admin.hosting.org.vn/wp-content/uploads/2026/11/Hosting_Banner-QA.png'?['src'=>'/images/pages/Hosting_Banner-QA-1024w.webp','srcset'=>'/images/pages/Hosting_Banner-QA-768w.webp 768w, /images/pages/Hosting_Banner-QA-1024w.webp 1000w']:null;
+          $out=hosting_live_rewrite_banner_fragment($raw,$map);
+          if(str_contains($out,'admin.hosting.org.vn/wp-content/uploads')||!str_contains($out,'data-src="/images/pages/Hosting_Banner-QA-1024w.webp"')||!str_contains($out,'srcset="/images/pages/Hosting_Banner-QA-768w.webp 768w, /images/pages/Hosting_Banner-QA-1024w.webp 1000w"'))throw new RuntimeException('Actual renderer publication fixture failed');
+          echo "HOSTING_REAL_RENDERER_AND_PHP_REWRITE_PASS\n";
+          PHP
