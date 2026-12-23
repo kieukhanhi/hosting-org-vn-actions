@@ -126,6 +126,16 @@ jobs:
             $one=$cfg;$one['response']=[];
             check(!esc_hosting_public_llm_has_keys($one),'Both public lanes need configured keys');
             check(esc_hosting_public_llm_has_keys($cfg),'Complete local configuration may activate public chat');
+            EscAgentLLMProfiles::save($cfg);
+            $registry=new \EscAgent\Core\SkillRegistry();
+            $GLOBALS['esc_agent']=new \EscAgent\Core\Agent($registry,new \EscAgent\Core\SkillExecutor($registry));
+            foreach($GLOBALS['hooks']['plugins_loaded']??[] as $cb){
+              if($cb instanceof Closure && str_ends_with((new ReflectionFunction($cb))->getFileName(),'esc-zz-agent-llm-manager.php'))$cb();
+            }
+            check(esc_hosting_public_llm_ready(),'Configured public router not activated');
+            check(($routes['/esc-agent/v1/chat'][0]['callback'])(new WP_REST_Request())==='legacy-provider' && $called===1,'Configured router must permit the authorized handler');
+            $GLOBALS['esc_agent']=$emptyAgent;
+            check(!esc_hosting_public_llm_ready(),'Unexpected Agent replacement must fail closed');
             foreach(glob($root.'/.esc-ai-private/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-private');
             foreach(glob($root.'/.esc-ai-key-material/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-key-material');
             echo 'HOSTING_PUBLIC_LLM_GUARD_SOURCE_PASS'.PHP_EOL;
