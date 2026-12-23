@@ -1,5 +1,6 @@
 {
-  "source_sha": "fb053a5911a76e3851daa9d63717970a8286d3d0",
-  "qa_run": 51225913288,
-  "qa_head": "754d8a436729ec678524faa88bf86f136649fa0c"
+  "source_sha": "e207309122f870d50101a5b19c5dbcfd6da2f4a7",
+  "qa_run": 51342046871,
+  "qa_head": "69b021ad6b31757a82ca224bdb33c5b7952bbf43",
+  "mode": "qa"
 }

@@ -25,7 +25,8 @@ jobs:
           python3 - <<'PY'
           import json,os,re,urllib.request
           q=json.load(open('requests/hosting-esc-port-production.json'))
-          assert set(q)=={'source_sha','qa_run','qa_head'}
+          assert set(q) in ({'source_sha','qa_run','qa_head'},{'source_sha','qa_run','qa_head','mode'})
+          assert q.get('mode','production') in ('qa','production')
           assert re.fullmatch('[0-9a-f]{40}',q['source_sha']) and re.fullmatch('[0-9a-f]{40}',q['qa_head']) and type(q['qa_run']) is int
           def read(url,token):
               req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'Hosting-ESC-Port'})
@@ -33,7 +34,8 @@ jobs:
           src=read('https://api.github.com/repos/kieukhanhi/hosting-org-vn-astro/branches/main',os.environ['SOURCE_REPO_PAT'])
           assert src['commit']['sha']==q['source_sha'],'Hosting Astro source moved'
           run=read('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(q['qa_run']),os.environ['GH_TOKEN'])
-          assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==q['qa_head'] and run['path'].startswith('.github/workflows/build-hosting.yml'),'Isolated Hosting build was not verified'
+          expected_workflow='.github/workflows/hosting-promo-alias-qa.yml' if q.get('mode')=='qa' else '.github/workflows/build-hosting.yml'
+          assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==q['qa_head'] and run['path'].startswith(expected_workflow),'Isolated Hosting source/build was not verified'
           print('HOSTING_PORT_SOURCE_AND_QA_VERIFIED='+q['source_sha'])
           PY
       - name: Dispatch and track existing Hosting Full Build
@@ -48,7 +50,9 @@ jobs:
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r:return json.load(r)
           runs=base+'runs?event=workflow_dispatch&branch=main&per_page=20'
           before={x['id'] for x in get(runs)['workflow_runs']}
-          payload={'ref':'main','inputs':{'deploy':'true','skip_package':'false','force_full_zip':'false','refresh_cache':'false'}}
+          q=json.load(open('requests/hosting-esc-port-production.json'))
+          deploy='false' if q.get('mode')=='qa' else 'true'
+          payload={'ref':'main','inputs':{'deploy':deploy,'skip_package':'false','force_full_zip':'false','refresh_cache':'false'}}
           with urllib.request.urlopen(urllib.request.Request(base+'dispatches',data=json.dumps(payload).encode(),headers=headers,method='POST'),timeout=30) as r:assert r.status==204
           deadline=time.time()+120
           run=None
@@ -58,13 +62,13 @@ jobs:
               if len(fresh)>1:raise RuntimeError('Multiple builds appeared; refusing to guess')
               time.sleep(2)
           assert run
-          run_id=run['id'];print('HOSTING_PORT_PRODUCTION_RUN_ID='+str(run_id),flush=True)
+          run_id=run['id'];print('HOSTING_PORT_BUILD_RUN_ID='+str(run_id)+' deploy='+deploy,flush=True)
           deadline=time.time()+2700
           while time.time()<deadline:
               job=get('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(run_id))
               if job['status']=='completed':
                   assert job['conclusion']=='success',job['conclusion']
-                  print('HOSTING_PORT_PRODUCTION_FULL_PASS='+str(run_id));break
+                  print('HOSTING_PORT_BUILD_PASS='+str(run_id)+' deploy='+deploy);break
               time.sleep(5)
           else:raise RuntimeError('Hosting Full Build timed out')
           PY
