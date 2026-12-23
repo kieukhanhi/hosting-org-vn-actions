@@ -1,2 +1,2 @@
 mode=ai_admin
-attempt=public-guard
+attempt=public-provider-inventory
