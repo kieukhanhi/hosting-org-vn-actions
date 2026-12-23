@@ -13,9 +13,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: 78f9f7b62c7e058f5d40ea4b66a81dba4aa3bf69
+          ref: b8b16645b7be7482dad67d430dcd751af6df8f12
           token: ${{ secrets.SOURCE_REPO_PAT }}
           persist-credentials: false
       - run: |
           php -r 'exit(function_exists("imagewebp")?0:1);'
+          php -l wp-content/plugins/github-trigger/hosting-live-publish.php
+          php -l wp-content/plugins/github-trigger/hosting-live-worker.php
           php wp-content/plugins/github-trigger/tests/hosting-live-banner-regression.php
+          php tests/hosting-live-port-test.php
+          python3 - <<'PY'
+          import json,urllib.request
+          req=urllib.request.Request('https://webnew.hosting.org.vn/hosting-live-release.json?qa=banner',headers={'Cache-Control':'no-cache'})
+          with urllib.request.urlopen(req,timeout=20) as response: marker=json.load(response)
+          print('ACTUAL_HOSTING_MARKER='+json.dumps({k:marker[k] for k in ('commit','release_id')}))
+          PY
