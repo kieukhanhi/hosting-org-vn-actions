@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe,it,expect,vi} from 'vitest';
 import {experimental_AstroContainer as AstroContainer} from 'astro/container';
 import SmartPromotionBanner from '../src/astro/components/Promotion/SmartPromotionBanner.astro';
