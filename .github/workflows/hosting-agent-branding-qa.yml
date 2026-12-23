@@ -1,0 +1,44 @@
+name: Hosting chatbot branding production QA
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-agent-branding-qa.txt']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-agent-branding-qa
+  cancel-in-progress: false
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.0
+      - name: Validate public branding on production
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(head -n1 requests/hosting-agent-branding-qa.txt)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          ESC_EXPECTED_SHA="$sha" node scripts/hosting/agent-branding-live-qa.mjs
+      - name: Validate admin language selector and media picker when authorized login is available
+        shell: bash
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$WP_ADMIN_USERNAME" || -z "$WP_ADMIN_PASSWORD" ]]; then
+            echo 'HOSTING_ADMIN_BROWSER_LOGIN_UNAVAILABLE'
+            exit 0
+          fi
+          node scripts/hosting/agent-branding-admin-qa.mjs
