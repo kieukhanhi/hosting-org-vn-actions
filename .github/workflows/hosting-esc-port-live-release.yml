@@ -30,6 +30,10 @@ jobs:
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
               assert re.fullmatch('[0-9a-f]{64}',p['planner_sha256'])
+          if p.get('mode')=='ai_public_guard':
+              assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-agent/src/Core/Planner.php','esc-agent/src/Core/ConversationAudit.php','esc-zz-agent-llm-manager.php')}
+              assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
+              assert re.fullmatch('[0-9a-f]{64}',p['agent_sha256'])
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               for k in ('head','base'):print(k+'='+p[k],file=f)
           PY
@@ -56,6 +60,8 @@ jobs:
             wp-content/mu-plugins/esc-ai-admin-agent.php
             wp-content/mu-plugins/esc-ai-connector.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
+            wp-content/mu-plugins/esc-agent/src/Core/Planner.php
+            wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
