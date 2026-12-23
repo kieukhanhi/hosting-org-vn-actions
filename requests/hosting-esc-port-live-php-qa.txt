@@ -1,3 +1,2 @@
 6973878f783fb3f2035e58063c1a131c0f2c5904
-mode=ai_public_guard
-attempt=2
+mode=ai_public_prompts
