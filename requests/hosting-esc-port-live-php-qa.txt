@@ -1,2 +1,2 @@
 488490b8c3e23ed6b87d458dcb642cef45aa6fbe
-mode=ai_admin
+mode=ai_public_guard
