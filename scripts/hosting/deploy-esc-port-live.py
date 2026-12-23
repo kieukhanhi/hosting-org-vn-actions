@@ -216,12 +216,64 @@ def ai_public_guard_main(req):
  finally:ftp.close()
 
 
+
+def ai_public_prompts_main(req):
+ # Scoped release of local prompt configuration only. Preserve all WP data
+ # including the encrypted LLM vault whether it is configured or absent.
+ import subprocess,urllib.error,re
+ mu='wp-content/mu-plugins/';path=mu+'esc-zz-agent-llm-manager.php'
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ old={path:(Path('backend-base')/path).read_bytes()}
+ new={path:(Path('backend-live')/path).read_bytes()}
+ assert new[path].startswith(b'<?php') and new[path]!=old[path]
+ assert not re.search(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{25,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9_-]{25,})',new[path]),'Credential-like literal in source'
+ subprocess.run(['php','-l',str(Path('backend-live')/path)],check=True)
+ ftp=b.transport.connect()
+ try:
+  def presence():
+   return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
+  private_before=presence()
+  assert live.current(ftp,live.LIVE+path)==sha(old[path]),'Production prompt predecessor mismatch'
+  live.FILES=(path,);live.NEW=()
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as z:
+   z.writestr(path,old[path]);z.writestr('manifest.json',json.dumps({path:sha(old[path])}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-public-prompts-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled')
+   routes=json.loads(get(cfg['backend']+'/wp-json/?hosting_public_prompts=1'))['routes']
+   assert '/esc-agent/v1/chat' in routes and '/esc-ai-agent/v1/bootstrap' in routes
+   try:
+    get(cfg['backend']+'/wp-json/esc-ai-agent/v1/bootstrap?hosting_public_prompts=1')
+   except urllib.error.HTTPError as exc: assert exc.code in (401,403)
+   else: raise RuntimeError('ESC AI bootstrap exposed without authentication')
+   assert presence()==private_before,'Unexpected private vault existence change'
+   if private_before==(False,False):
+    # Only exercise a provider-free guard when the local vault is absent.
+    req2=urllib.request.Request(cfg['backend']+'/wp-admin/admin-ajax.php?action=esc_agent_chat_stream',data=b'{}',headers={'Content-Type':'application/json'})
+    try:
+     with urllib.request.urlopen(req2,timeout=20) as response:code=response.status;body=response.read(65536)
+    except urllib.error.HTTPError as exc:code=exc.code;body=exc.read(65536)
+    assert code==503 and b'hosting_ai_models_not_configured' in body
+   print('HOSTING_PUBLIC_PROMPTS_RUNTIME_PASS vault_unchanged=1 live_build_unchanged=1')
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_PUBLIC_PROMPTS_PHP_DEPLOY_PASS files=1')
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
  if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
+ if req.get('mode')=='ai_public_prompts':return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
  assert get('https://webnew.hosting.org.vn/esc-section-visibility-v1.txt?port=1')==b'ESC_SECTION_VISIBILITY=1\n'
