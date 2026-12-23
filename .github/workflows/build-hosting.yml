@@ -236,6 +236,10 @@ jobs:
       - name: Verify Hosting Visual Builder frame security
         working-directory: source
         run: node --test scripts/inject-handler.builder-csp.test.mjs
+      - name: Verify chatbot branding and ACF locale contract in build-only QA
+        if: github.event_name == 'push'
+        working-directory: source
+        run: node --test tests/esc-public-branding.test.cjs
       - name: Build Astro with incremental WordPress data
         working-directory: source
         shell: bash
