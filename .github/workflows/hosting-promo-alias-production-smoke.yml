@@ -1,0 +1,59 @@
+name: Hosting alias production marker and unchanged promotion smoke
+on:
+  push:
+    branches: ['qa/promo-banner-static-20261223']
+    paths: ['.github/workflows/hosting-promo-alias-production-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Await exact production workflow
+        env:
+          GH_TOKEN: ${{github.token}}
+        run: |
+          python3 - <<'PY'
+          import json,os,time,urllib.request
+          url='https://api.github.com/repos/kieukhanhi/hosting-org-vn-actions/actions/runs/51343457261'
+          for i in range(125):
+           req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-smoke'})
+           with urllib.request.urlopen(req,timeout=20) as response: run=json.load(response)
+           assert run['head_sha']=='e852e802321d907c1139d1337f3187da2531ac4f'
+           if run['status']=='completed':
+            assert run['conclusion']=='success'
+            print('HOSTING_EXACT_PROD_RUN_PASS=51343457261')
+            break
+           time.sleep(6)
+          else: raise RuntimeError('Exact production workflow pending')
+          PY
+      - name: Public marker and original CMS availability unchanged
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,urllib.error,time
+          site='https://webnew.hosting.org.vn'
+          def get(url):
+           req=urllib.request.Request(url+('?' if '?' not in url else '&')+'qa='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Hosting-promotion-smoke'})
+           with urllib.request.urlopen(req,timeout=20) as r:return r.read()
+          marker=json.loads(get(site+'/hosting-live-release.json'))
+          assert marker['commit']=='e207309122f870d50101a5b19c5dbcfd6da2f4a7' and marker['release_id'].startswith('51343457261.'),marker
+          print('HOSTING_PRODUCTION_MARKER_PASS='+json.dumps({k:marker[k] for k in ('commit','release_id')}))
+          common=json.loads(get(site+'/data/cms-common.json'))
+          canonical=[p for p in common['pages'] if p.get('slug') in ('','/') and p.get('lang')=='vi' and p.get('action')=='HomePage']
+          alias=[p for p in common['pages'] if p.get('slug')=='trang-chu' and p.get('lang')=='vi']
+          if alias:
+           assert len(canonical)==len(alias)==1 and canonical[0]['id']==alias[0]['id'] and canonical[0]['key']==alias[0]['key'],'actual Home alias identity does not match'
+           print('HOSTING_ALIAS_IDENTITY_PASS')
+          for route in ('/','/trang-chu','/khuyen-mai'):
+           body=get(site+route)
+           assert len(body)>1000
+           print('HOSTING_PUBLIC_SMOKE_PASS route='+route)
+          try:
+           get('https://admin.hosting.org.vn/wp-json/tablepress/v1/table/khuyenmai_00')
+          except urllib.error.HTTPError as e:
+           assert e.code==404
+           print('HOSTING_PROMO_SOURCE_UNCHANGED_ABSENT=404 (no content created)')
+          else: raise RuntimeError('Promotion table appeared during code-only release; review')
+          PY
