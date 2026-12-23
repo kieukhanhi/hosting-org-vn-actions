@@ -286,7 +286,22 @@ def banner_static_main(req):
  before=signed.post(cfg,common)
  assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
  table_url=cfg['backend']+'/wp-json/tablepress/v1/table/khuyenmai_00?port=banner_static'
- before_table=json.loads(get(table_url))
+ import urllib.error
+ def read_table():
+  try:return (200,json.loads(get(table_url)))
+  except urllib.error.HTTPError as e:
+   if e.code!=404:raise
+   # Hosting has no published khuyenmai_00 source. Preserve absence.
+   return (404,None)
+ before_table=read_table()
+ promotion_url='https://webnew.hosting.org.vn/khuyen-mai?port=banner_static'
+ def promotion_status():
+  try:return (200,len(get(promotion_url))>1000)
+  except urllib.error.HTTPError as e:
+   if e.code!=404:raise
+   return (404,False)
+ promotion_before=promotion_status()
+ print('HOSTING_PROMO_CMS_BASELINE table_http='+str(before_table[0])+' page_http='+str(promotion_before[0]))
  old={p:(Path('backend-base')/p).read_bytes() for p in files}
  new={p:(Path('backend-live')/p).read_bytes() for p in files}
  assert all(new[p]!=old[p] and new[p].startswith(b'<?php') for p in files)
@@ -295,11 +310,12 @@ def banner_static_main(req):
   after=signed.post(cfg,common)
   assert after.get('hosting_live_enabled') is True and after.get('hosting_live_epoch_version')==1
   assert json.loads(get(marker_url))==marker,'Full Build marker changed unexpectedly'
-  assert json.loads(get(table_url))==before_table,'Promotion content unexpectedly changed'
-  for route in ('/','/trang-chu','/khuyen-mai'):
+  assert read_table()==before_table,'Promotion content unexpectedly changed'
+  assert promotion_status()==promotion_before,'Promotion route availability changed'
+  for route in ('/','/trang-chu'):
    body=get('https://webnew.hosting.org.vn'+route+'?port=banner_static')
    assert len(body)>1000,'Public smoke failed '+route
-  print('HOSTING_PROMO_STATIC_RUNTIME_PASS marker_unchanged=1 cms_unchanged=1 public_smoke=3')
+  print('HOSTING_PROMO_STATIC_RUNTIME_PASS marker_unchanged=1 cms_unchanged=1 public_smoke=2 optional_promotion_unchanged=1')
  ftp=b.transport.connect()
  try:
   for p in files:assert live.current(ftp,live.LIVE+p)==sha(old[p]),'Unexpected production predecessor '+p
