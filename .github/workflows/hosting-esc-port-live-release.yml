@@ -82,6 +82,7 @@ jobs:
             wp-content/plugins/esc-visual-builder/includes/change-index.php
             wp-content/plugins/esc-visual-builder/includes/site-config.php
             wp-content/plugins/esc-visual-builder/includes/text-editor.php
+            wp-content/mu-plugins/esc-zz-agent-llm-manager.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - name: Signed release after compatible Astro production marker
