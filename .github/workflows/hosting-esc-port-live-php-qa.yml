@@ -18,7 +18,7 @@ jobs:
           sha=$(head -n 1 requests/hosting-esc-port-live-php-qa.txt)
           mode=$(sed -n 's/^mode=//p' requests/hosting-esc-port-live-php-qa.txt)
           mode=${mode:-live}
-          [[ "$mode" == live || "$mode" == ai_admin || "$mode" == ai_public_guard || "$mode" == ai_public_prompts ]]
+          [[ "$mode" == live || "$mode" == ai_admin || "$mode" == ai_public_guard || "$mode" == ai_public_prompts || "$mode" == ai_public_branding ]]
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -67,11 +67,11 @@ jobs:
           echo HOSTING_ESC_PORT_LIVE_PHP_QA_PASS
 
       - name: Verify admin-only feature, empty local vault and scoped authorization
-        if: steps.pin.outputs.mode == 'ai_admin' || steps.pin.outputs.mode == 'ai_public_guard' || steps.pin.outputs.mode == 'ai_public_prompts'
+        if: steps.pin.outputs.mode == 'ai_admin' || steps.pin.outputs.mode == 'ai_public_guard' || (steps.pin.outputs.mode == 'ai_public_prompts' || steps.pin.outputs.mode == 'ai_public_branding')
         run: |
           set -euo pipefail
           for name in esc-ai-admin-agent esc-ai-connector esc-ai-key-manager esc-zz-agent-llm-manager; do php -l backend/wp-content/mu-plugins/$name.php; done
-          HOSTING_PUBLIC_GUARD_QA="${{ (steps.pin.outputs.mode == 'ai_public_guard' || steps.pin.outputs.mode == 'ai_public_prompts') && '1' || '0' }}" HOSTING_PUBLIC_PROMPTS_QA="${{ steps.pin.outputs.mode == 'ai_public_prompts' && '1' || '0' }}" php <<'PHP'
+          HOSTING_PUBLIC_GUARD_QA="${{ (steps.pin.outputs.mode == 'ai_public_guard' || (steps.pin.outputs.mode == 'ai_public_prompts' || steps.pin.outputs.mode == 'ai_public_branding')) && '1' || '0' }}" HOSTING_PUBLIC_BRANDING_QA="${{ steps.pin.outputs.mode == 'ai_public_branding' && '1' || '0' }}" HOSTING_PUBLIC_PROMPTS_QA="${{ (steps.pin.outputs.mode == 'ai_public_prompts' || steps.pin.outputs.mode == 'ai_public_branding') && '1' || '0' }}" php <<'PHP'
           <?php
           $root=sys_get_temp_dir().'/hosting-ai-qa-'.bin2hex(random_bytes(6));mkdir($root.'/public_html',0700,true);
           define('ABSPATH',$root.'/public_html/');define('WP_PLUGIN_DIR',ABSPATH.'wp-content/plugins');
@@ -87,6 +87,13 @@ jobs:
           $GLOBALS['options']=[];
           function get_option($key,$default=false){return $GLOBALS['options'][$key]??$default;}
           function update_option($key,$value,$autoload=null){$GLOBALS['options'][$key]=$value;return true;}
+          $GLOBALS['qa_page_langs']=['vi'=>'Tiếng Việt','en'=>'English'];
+          function acf_get_field_groups($filter=[]){return ($filter['post_type']??'')==='page'?[['key'=>'page_group']]:[['key'=>'product_group']];}
+          function acf_get_fields($group){return [['name'=>'product_lang','choices'=>$group['key']==='page_group'?$GLOBALS['qa_page_langs']:['wrong'=>'Wrong source']]];}
+          function wp_attachment_is_image($id){return $id===42;}
+          function wp_get_attachment_image_url($id,$size){return $id===42?'https://admin.hosting.org.vn/wp-content/uploads/qa-icon.png':false;}
+          function absint($v){return abs((int)$v);}
+          function sanitize_text_field($v){return trim(strip_tags((string)$v));}
           function sanitize_textarea_field($value){return trim(strip_tags($value));}
           function esc_textarea($value){return htmlspecialchars($value,ENT_QUOTES,'UTF-8');}
           function esc_html($value){return htmlspecialchars($value,ENT_QUOTES,'UTF-8');}
@@ -176,6 +183,27 @@ jobs:
               check(esc_llm_public_prompt_settings()===$defaults,'Blank must restore original defaults');
               unset($GLOBALS['qa_transport']);
               echo 'HOSTING_PUBLIC_PROMPTS_SOURCE_PASS'.PHP_EOL;
+              if(getenv('HOSTING_PUBLIC_BRANDING_QA')==='1'){
+                check(function_exists('esc_llm_public_branding_language_choices'),'Public branding selector missing');
+                check(esc_llm_public_branding_language_choices()===$GLOBALS['qa_page_langs'],'Page ACF choices do not match');
+                $before=EscAgentLLMProfiles::load();$prompts=esc_llm_public_prompt_settings();
+                $GLOBALS['qa_page_langs']['jp']='日本語';
+                $input=['icon_id'=>42,'vi_title'=>'QA VI','vi_launcher'=>'QA Mở','vi_greeting'=>'Chào QA','en_title'=>'QA EN','en_launcher'=>'QA Open','en_greeting'=>'Hello QA','jp_title'=>'QA 日本語','jp_launcher'=>'QA チャット','jp_greeting'=>'こんにちは'];
+                esc_llm_save_public_branding($input);
+                $brand=esc_llm_public_branding_payload();
+                check($brand['avatar']==='https://admin.hosting.org.vn/wp-content/uploads/qa-icon.png'&&$brand['jp']['greeting']==='こんにちは'&&$brand['vi']['title']==='QA VI','Locale icon and fields');
+                check(EscAgentLLMProfiles::load()===$before&&esc_llm_public_prompt_settings()===$prompts,'Branding cannot modify keys/prompts');
+                $bad=$input;$bad['icon_id']=99;$failed=false;
+                try{esc_llm_save_public_branding($bad);}catch(InvalidArgumentException $e){$failed=true;}
+                check($failed&&esc_llm_public_branding_payload()===$brand,'Invalid image must not modify data');
+                ob_start();esc_llm_render_public_branding();$brandHtml=ob_get_clean();
+                check(str_contains($brandHtml,'id="esc-brand-language"')&&str_contains($brandHtml,'value="jp"')&&str_contains($brandHtml,'data-brand-locale="jp" hidden')&&str_contains($brandHtml,'name="brand_icon_id"'),'Dynamic selector, hidden language, media control');
+                unset($GLOBALS['qa_page_langs']['jp']);esc_llm_save_public_branding($input);
+                check(!isset(esc_llm_public_branding_payload()['jp']),'Removed locale not exposed');
+                $GLOBALS['qa_page_langs']['jp']='日本語';
+                check(esc_llm_public_branding_settings()['jp']['title']==='QA 日本語','Removed locale retained when restored');
+                echo 'HOSTING_PUBLIC_BRANDING_SOURCE_PASS'.PHP_EOL;
+              }
             }
             foreach(glob($root.'/.esc-ai-private/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-private');
             foreach(glob($root.'/.esc-ai-key-material/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-key-material');
