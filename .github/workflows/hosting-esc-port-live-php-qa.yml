@@ -18,7 +18,7 @@ jobs:
           sha=$(head -n 1 requests/hosting-esc-port-live-php-qa.txt)
           mode=$(sed -n 's/^mode=//p' requests/hosting-esc-port-live-php-qa.txt)
           mode=${mode:-live}
-          [[ "$mode" == live || "$mode" == ai_admin || "$mode" == ai_public_guard ]]
+          [[ "$mode" == live || "$mode" == ai_admin || "$mode" == ai_public_guard || "$mode" == ai_public_prompts ]]
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -67,11 +67,11 @@ jobs:
           echo HOSTING_ESC_PORT_LIVE_PHP_QA_PASS
 
       - name: Verify admin-only feature, empty local vault and scoped authorization
-        if: steps.pin.outputs.mode == 'ai_admin' || steps.pin.outputs.mode == 'ai_public_guard'
+        if: steps.pin.outputs.mode == 'ai_admin' || steps.pin.outputs.mode == 'ai_public_guard' || steps.pin.outputs.mode == 'ai_public_prompts'
         run: |
           set -euo pipefail
           for name in esc-ai-admin-agent esc-ai-connector esc-ai-key-manager esc-zz-agent-llm-manager; do php -l backend/wp-content/mu-plugins/$name.php; done
-          HOSTING_PUBLIC_GUARD_QA="${{ steps.pin.outputs.mode == 'ai_public_guard' && '1' || '0' }}" php <<'PHP'
+          HOSTING_PUBLIC_GUARD_QA="${{ (steps.pin.outputs.mode == 'ai_public_guard' || steps.pin.outputs.mode == 'ai_public_prompts') && '1' || '0' }}" HOSTING_PUBLIC_PROMPTS_QA="${{ steps.pin.outputs.mode == 'ai_public_prompts' && '1' || '0' }}" php <<'PHP'
           <?php
           $root=sys_get_temp_dir().'/hosting-ai-qa-'.bin2hex(random_bytes(6));mkdir($root.'/public_html',0700,true);
           define('ABSPATH',$root.'/public_html/');define('WP_PLUGIN_DIR',ABSPATH.'wp-content/plugins');
@@ -84,7 +84,23 @@ jobs:
           function current_user_can($cap,...$rest){return in_array($cap,$GLOBALS['caps'],true);}
           function get_current_user_id(){return $GLOBALS['user'];}
           function sanitize_key($value){return preg_replace('/[^a-z0-9_-]/','',strtolower($value));}
-          function get_option($key,$default=false){return $default;}
+          $GLOBALS['options']=[];
+          function get_option($key,$default=false){return $GLOBALS['options'][$key]??$default;}
+          function update_option($key,$value,$autoload=null){$GLOBALS['options'][$key]=$value;return true;}
+          function sanitize_textarea_field($value){return trim(strip_tags($value));}
+          function esc_textarea($value){return htmlspecialchars($value,ENT_QUOTES,'UTF-8');}
+          function esc_html($value){return htmlspecialchars($value,ENT_QUOTES,'UTF-8');}
+          function esc_url($value){return $value;}
+          function esc_attr($value){return htmlspecialchars($value,ENT_QUOTES,'UTF-8');}
+          function admin_url($path=''){return 'https://admin.hosting.org.vn/wp-admin/'.$path;}
+          function wp_nonce_field($action){echo '<input name="_wpnonce" value="qa">';}
+          function submit_button($label,...$args){echo '<button>'.esc_html($label).'</button>';}
+          function apply_filters($hook,$default,...$args){
+            if($hook!=='esc_agent_llm_transport')return $default;
+            if(empty($GLOBALS['qa_transport']))throw new RuntimeException('Unexpected provider request');
+            $body=$args[2];$GLOBALS['qa_captured'][]=$body['instructions']??$body['messages'][0]['content']??'';
+            return ['status'=>200,'json'=>['output_text'=>count($GLOBALS['qa_captured'])===1?'{"direct_response":"QA"}':'QA synthesis']];
+          }
           function get_user_meta(...$args){return '';}
           function add_menu_page(...$args){$GLOBALS['menus'][]=$args[1];}
           function add_submenu_page(...$args){$GLOBALS['menus'][]=$args[2];}
@@ -136,6 +152,31 @@ jobs:
             check(($routes['/esc-agent/v1/chat'][0]['callback'])(new WP_REST_Request())==='legacy-provider' && $called===1,'Configured router must permit the authorized handler');
             $GLOBALS['esc_agent']=$emptyAgent;
             check(!esc_hosting_public_llm_ready(),'Unexpected Agent replacement must fail closed');
+            if(getenv('HOSTING_PUBLIC_PROMPTS_QA')==='1'){
+              check(function_exists('esc_llm_public_prompt_settings'),'Public prompt settings not implemented');
+              $defaults=esc_llm_public_prompt_settings();
+              check(count($defaults)===2&&str_contains($defaults['reception'],'ESC Agent Planner')&&str_contains($defaults['response'],'ESC Agent'),'Existing defaults must be present');
+              $GLOBALS['options']['esc_ai_admin_global_context_v1']='ADMIN ONLY RULE';
+              esc_llm_save_public_prompts(['reception'=>'QA RECEPTION CUSTOM','response'=>'QA RESPONSE CUSTOM']);
+              check(esc_llm_public_prompt_settings()===['reception'=>'QA RECEPTION CUSTOM','response'=>'QA RESPONSE CUSTOM'],'Independent public overrides not saved');
+              check($GLOBALS['options']['esc_ai_admin_global_context_v1']==='ADMIN ONLY RULE','Admin context changed');
+              $failed=false;try{esc_llm_save_public_prompts(['reception'=>'NEVER SAVE','response'=>str_repeat('x',10001)]);}catch(InvalidArgumentException $e){$failed=true;}
+              check($failed&&esc_llm_public_prompt_settings()['reception']==='QA RECEPTION CUSTOM','Validation must precede all writes');
+              $GLOBALS['qa_transport']=true;$GLOBALS['qa_captured']=[];
+              $planner=new EscAgentPrioritizedPlanner($registry,$cfg);
+              check($planner->createPlan('QA question','QA HISTORY')['direct_response']==='QA','Planner transport fixture failed');
+              check($planner->summarizeResult('QA question',[])==='QA synthesis','Response transport fixture failed');
+              [$reception,$response]=$GLOBALS['qa_captured'];
+              check(str_contains($reception,'QA RECEPTION CUSTOM')&&!str_contains($reception,'QA RESPONSE CUSTOM')&&!str_contains($reception,'ADMIN ONLY RULE'),'Reception must use its own system prompt');
+              check(str_contains($response,'QA RESPONSE CUSTOM')&&!str_contains($response,'QA RECEPTION CUSTOM')&&!str_contains($response,'ADMIN ONLY RULE'),'Response must use its own system prompt');
+              check(str_contains($reception,'JSON')&&str_contains($reception,'Skills')&&str_contains($reception,'KHÔNG')&&str_contains($response,'không suy đoán'),'Noneditable contract missing from transport');
+              ob_start();esc_llm_render_public_prompts();$html=ob_get_clean();
+              check(str_contains($html,'name="public_reception_prompt"')&&str_contains($html,'name="public_response_prompt"')&&str_contains($html,'QA RECEPTION CUSTOM')&&str_contains($html,'QA RESPONSE CUSTOM')&&!str_contains($html,'name="api_key"'),'Admin UI independent form');
+              esc_llm_save_public_prompts(['reception'=>'','response'=>'']);
+              check(esc_llm_public_prompt_settings()===$defaults,'Blank must restore original defaults');
+              unset($GLOBALS['qa_transport']);
+              echo 'HOSTING_PUBLIC_PROMPTS_SOURCE_PASS'.PHP_EOL;
+            }
             foreach(glob($root.'/.esc-ai-private/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-private');
             foreach(glob($root.'/.esc-ai-key-material/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-key-material');
             echo 'HOSTING_PUBLIC_LLM_GUARD_SOURCE_PASS'.PHP_EOL;
