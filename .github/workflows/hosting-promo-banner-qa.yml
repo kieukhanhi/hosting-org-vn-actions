@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: b8b16645b7be7482dad67d430dcd751af6df8f12
+          ref: 7717352cb17e64e0f13bfeeb055b0a759d787cdc
           token: ${{ secrets.SOURCE_REPO_PAT }}
           persist-credentials: false
       - run: |
