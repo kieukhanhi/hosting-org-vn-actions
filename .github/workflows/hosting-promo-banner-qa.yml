@@ -1,0 +1,21 @@
+name: Hosting promotion stable image regression
+on:
+  push:
+    branches: ['qa/promo-banner-static-20261223']
+    paths: ['.github/workflows/hosting-promo-banner-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 78f9f7b62c7e058f5d40ea4b66a81dba4aa3bf69
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          persist-credentials: false
+      - run: |
+          php -r 'exit(function_exists("imagewebp")?0:1);'
+          php wp-content/plugins/github-trigger/tests/hosting-live-banner-regression.php
