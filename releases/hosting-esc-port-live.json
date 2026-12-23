@@ -1,8 +1,8 @@
 {
-  "mode": "ai_public_branding",
-  "head": "dca0c713495d4170ed38e04158f38fd44b530793",
-  "base": "b88584b1dd51cb1b26e5df13a593f40249c14d64",
-  "astro": "d432079b22ba0bef030906e01a7e92258d5d2820",
-  "release_id": "51105936877.1",
-  "qa_run": 51225837429
+  "mode": "banner_static",
+  "head": "b8b16645b7be7482dad67d430dcd751af6df8f12",
+  "base": "dca0c713495d4170ed38e04158f38fd44b530793",
+  "astro": "fb053a5911a76e3851daa9d63717970a8286d3d0",
+  "release_id": "51226994991.1",
+  "qa_run": 51340314605
 }

@@ -53,6 +53,7 @@ jobs:
             wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
+            wp-content/plugins/github-trigger/hosting-live-publish.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
             wp-content/plugins/esc-visual-builder/includes/change-index.php
             wp-content/plugins/esc-visual-builder/includes/site-config.php
@@ -78,6 +79,7 @@ jobs:
             wp-content/themes/vibe-code-theme/inc/tablepress/endpoint.php
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
+            wp-content/plugins/github-trigger/hosting-live-publish.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
             wp-content/plugins/esc-visual-builder/includes/change-index.php
             wp-content/plugins/esc-visual-builder/includes/site-config.php
