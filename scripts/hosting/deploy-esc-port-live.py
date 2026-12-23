@@ -142,11 +142,86 @@ def ai_admin_main(req):
  finally:ftp.close()
 
 
+
+def ai_public_guard_main(req):
+ # The public chatbot must only use local LLM profiles, never legacy keys or another site.
+ import tempfile,subprocess,urllib.error,re
+ mu='wp-content/mu-plugins/'
+ files=(mu+'esc-agent/src/Core/Planner.php',mu+'esc-agent/src/Core/ConversationAudit.php',mu+'esc-zz-agent-llm-manager.php')
+ assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ for p,value in new.items():
+  assert value.startswith(b'<?php') and len(value)<1024*1024
+  assert not re.search(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{25,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9_-]{25,})',value),'Credential-like literal in source'
+  subprocess.run(['php','-l',str(Path('backend-live')/p)],check=True)
+ assert not any(token in new[files[0]] for token in (b'GROQ_API_KEY',b'GEMINI_API_KEY',b'api.groq.com',b'generativelanguage.googleapis.com'))
+ ftp=b.transport.connect()
+ def request_guard(url,body,expected_fragment):
+  req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Content-Type':'application/json','Cache-Control':'no-store'})
+  try:
+   with urllib.request.urlopen(req,timeout=25) as response:code=response.status;payload=response.read(65536)
+  except urllib.error.HTTPError as exc:code=exc.code;payload=exc.read(65536)
+  assert code==503 and expected_fragment.encode() in payload,'Public guard failed at '+url+' status='+str(code)
+ try:
+  def presence():
+   return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
+  private_before=presence()
+  assert private_before==(False,False),'Hosting local vault changed since no-key audit; inspect before testing'
+  old={}
+  for p in files:
+   remote=live.LIVE+p;actual=live.current(ftp,remote)
+   assert actual==req['predecessors'].get(p),'Production code predecessor mismatch: '+p
+   if actual is None:old[p]=None
+   else:
+    buf=io.BytesIO();ftp.retrbinary('RETR '+remote,buf.write);old[p]=buf.getvalue()
+    assert sha(old[p])==actual
+  # Verify compatibility with the actual installed Agent class (not a newer repository snapshot).
+  with tempfile.TemporaryDirectory() as tmp:
+   agent=Path(tmp)/'Agent.php';buf=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+mu+'esc-agent/src/Core/Agent.php',buf.write)
+   agent.write_bytes(buf.getvalue())
+   assert sha(agent.read_bytes())==req['agent_sha256'],'Installed public Agent changed'
+   runner=Path(tmp)/'check.php'
+   runner.write_text("<?php\ndefine('ABSPATH',__DIR__.'/');function add_action(...$x){} function add_filter(...$x){}\nrequire $argv[1];require $argv[2];require $argv[3];\nif(!method_exists('EscAgentLLMTransport','askAdmin')||!method_exists('EscAgent\\\\Core\\\\Agent','getRegistry')||!method_exists('EscAgent\\\\Core\\\\Agent','getExecutor')||(new ReflectionMethod('EscAgent\\\\Core\\\\Agent','__construct'))->getNumberOfParameters()<3)exit(2);echo 'HOSTING_PUBLIC_AGENT_COMPAT_PASS\\n';")
+   subprocess.run(['php',str(runner),str(Path('backend-live')/files[0]),str(agent),str(Path('backend-live')/files[2])],check=True)
+  live.FILES=files;live.NEW=tuple(p for p in files if old[p] is None)
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as z:
+   for p,value in old.items():
+    if value is not None:z.writestr(p,value)
+   z.writestr('manifest.json',json.dumps({p:sha(value) if value is not None else None for p,value in old.items()}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-public-ai-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  body={'message':'Hosting AI config QA','sessionId':'hosting-qa-no-provider-'+secrets.token_hex(8)}
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled')
+   routes=json.loads(get(cfg['backend']+'/wp-json/?hosting_public_guard=1'))['routes']
+   assert '/esc-agent/v1/chat' in routes and '/esc-ai-agent/v1/bootstrap' in routes
+   # No vault read or provider call: unconfigured gate responds before handler.
+   request_guard(cfg['backend']+'/wp-admin/admin-ajax.php?action=esc_agent_chat_stream',body,'hosting_ai_models_not_configured')
+   assert presence()==private_before
+   print('HOSTING_PUBLIC_WORDPRESS_GUARD_PASS vault_unchanged=1')
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_PUBLIC_AI_PHP_DEPLOY_PASS files='+str(len(files)))
+  # Ensure the deployed Astro proxy actually reaches the new Hosting guard.
+  # A proxy mismatch does not revert the now-safe WordPress code.
+  request_guard('https://webnew.hosting.org.vn/api/agent/chat',body,'Trợ lý AI Hosting chưa được cấu hình model')
+  request_guard('https://webnew.hosting.org.vn/api/agent/chat-stream',body,'hosting_ai_models_not_configured')
+  assert presence()==private_before
+  print('HOSTING_PUBLIC_CHAT_PROXY_FAIL_CLOSED_PASS json=503 stream=503 vault_unchanged=1')
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
+ if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
  assert get('https://webnew.hosting.org.vn/esc-section-visibility-v1.txt?port=1')==b'ESC_SECTION_VISIBILITY=1\n'
