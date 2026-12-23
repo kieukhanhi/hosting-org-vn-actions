@@ -18,7 +18,7 @@ jobs:
           sha=$(head -n 1 requests/hosting-esc-port-live-php-qa.txt)
           mode=$(sed -n 's/^mode=//p' requests/hosting-esc-port-live-php-qa.txt)
           mode=${mode:-live}
-          [[ "$mode" == live || "$mode" == ai_admin ]]
+          [[ "$mode" == live || "$mode" == ai_admin || "$mode" == ai_public_guard ]]
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -67,11 +67,11 @@ jobs:
           echo HOSTING_ESC_PORT_LIVE_PHP_QA_PASS
 
       - name: Verify admin-only feature, empty local vault and scoped authorization
-        if: steps.pin.outputs.mode == 'ai_admin'
+        if: steps.pin.outputs.mode == 'ai_admin' || steps.pin.outputs.mode == 'ai_public_guard'
         run: |
           set -euo pipefail
           for name in esc-ai-admin-agent esc-ai-connector esc-ai-key-manager esc-zz-agent-llm-manager; do php -l backend/wp-content/mu-plugins/$name.php; done
-          php <<'PHP'
+          HOSTING_PUBLIC_GUARD_QA="${{ steps.pin.outputs.mode == 'ai_public_guard' && '1' || '0' }}" php <<'PHP'
           <?php
           $root=sys_get_temp_dir().'/hosting-ai-qa-'.bin2hex(random_bytes(6));mkdir($root.'/public_html',0700,true);
           define('ABSPATH',$root.'/public_html/');define('WP_PLUGIN_DIR',ABSPATH.'wp-content/plugins');
@@ -90,6 +90,7 @@ jobs:
           function add_submenu_page(...$args){$GLOBALS['menus'][]=$args[2];}
           function add_management_page(...$args){$GLOBALS['menus'][]=$args[1];}
           function wp_remote_post(...$args){throw new RuntimeException('Unexpected external provider request');}
+          class WP_REST_Request{}
           class WP_Error{public function __construct(public $code,public $message,public $data=[]){}}
           function check($condition,$message){if(!$condition)throw new RuntimeException($message);}
           $base=getcwd().'/backend/wp-content/mu-plugins/';
@@ -107,7 +108,28 @@ jobs:
           foreach($GLOBALS['hooks']['plugins_loaded']??[] as $cb){
             if($cb instanceof Closure && str_ends_with((new ReflectionFunction($cb))->getFileName(),'esc-zz-agent-llm-manager.php'))$cb();
           }
-          check($GLOBALS['esc_agent']===$emptyAgent,'No locally configured public stages must preserve the existing public agent');
+          check($GLOBALS['esc_agent']===$emptyAgent,'No effective local public model selection');
+          if(getenv('HOSTING_PUBLIC_GUARD_QA')==='1'){
+            check(function_exists('esc_hosting_public_llm_ready') && !esc_hosting_public_llm_ready(),'Unconfigured public AI must be blocked before running the Agent');
+            $called=0;
+            $routes=['/esc-agent/v1/chat'=>[['callback'=>static function($req)use(&$called){$called++;return 'legacy-provider';},'permission_callback'=>static fn()=>true]]];
+            foreach($GLOBALS['hooks']['rest_endpoints']??[] as $cb)$routes=$cb($routes);
+            $response=($routes['/esc-agent/v1/chat'][0]['callback'])(new WP_REST_Request());
+            check($response instanceof WP_Error && $response->code==='hosting_ai_models_not_configured' && $called===0,'REST public chat must never invoke legacy provider');
+            check(!empty($GLOBALS['hooks']['wp_ajax_esc_agent_chat_stream'])&&!empty($GLOBALS['hooks']['wp_ajax_nopriv_esc_agent_chat_stream']),'Both SSE entry points must be guarded');
+            $id=str_repeat('a',20);$profile=['name'=>'test','provider'=>'openai','model'=>'test-model'];
+            $cfg=['profiles'=>[$id=>$profile],'reception'=>[$id],'response'=>[$id],'admin'=>[], 'active'=>true];
+            check(!esc_hosting_public_llm_has_keys($cfg),'Profile without credentials must never activate');
+            EscAiKeyVault::change(EscAgentLLMProfiles::keySlot($id),'qa-only-not-a-real-key');
+            $admin=$cfg;$admin['reception']=[];$admin['response']=[];$admin['admin']=[$id];
+            check(!esc_hosting_public_llm_has_keys($admin),'Admin-only key must not activate public chat');
+            $one=$cfg;$one['response']=[];
+            check(!esc_hosting_public_llm_has_keys($one),'Both public lanes need configured keys');
+            check(esc_hosting_public_llm_has_keys($cfg),'Complete local configuration may activate public chat');
+            foreach(glob($root.'/.esc-ai-private/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-private');
+            foreach(glob($root.'/.esc-ai-key-material/*')?:[] as $file)unlink($file);rmdir($root.'/.esc-ai-key-material');
+            echo 'HOSTING_PUBLIC_LLM_GUARD_SOURCE_PASS'.PHP_EOL;
+          }
           unset($GLOBALS['esc_agent']);
           check(empty($GLOBALS['hooks']['mcp_adapter_init'])&&empty($GLOBALS['hooks']['wp_abilities_api_init']),'External MCP must remain disabled for admin-only port');
           $GLOBALS['user']=7;$GLOBALS['caps']=['edit_posts','edit_pages'];
