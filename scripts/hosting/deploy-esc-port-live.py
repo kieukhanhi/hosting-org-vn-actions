@@ -201,6 +201,15 @@ def ai_public_guard_main(req):
    assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled')
    routes=json.loads(get(cfg['backend']+'/wp-json/?hosting_public_guard=1'))['routes']
    assert '/esc-agent/v1/chat' in routes and '/esc-ai-agent/v1/bootstrap' in routes
+   if req.get('mode')=='ai_public_branding':
+    assert '/esc-agent/v1/public-branding' in routes
+    branding=json.loads(get(cfg['backend']+'/wp-json/esc-agent/v1/public-branding'))
+    assert isinstance(branding,dict) and isinstance(branding.get('avatar'),str)
+    for code,fields in branding.items():
+     if code=='avatar':continue
+     assert re.fullmatch('[a-zA-Z][a-zA-Z0-9_-]{0,31}',code) and set(fields)=={'title','launcher','greeting'} and all(isinstance(v,str) for v in fields.values())
+    assert len(branding)>1
+    print('HOSTING_PUBLIC_BRANDING_REST_PASS locales='+','.join(k for k in branding if k!='avatar'))
    # No vault read or provider call: unconfigured gate responds before handler.
    request_guard(cfg['backend']+'/wp-admin/admin-ajax.php?action=esc_agent_chat_stream',body,'hosting_ai_models_not_configured')
    assert presence()==private_before
@@ -273,7 +282,7 @@ def main():
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
  if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
- if req.get('mode')=='ai_public_prompts':return ai_public_prompts_main(req)
+ if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
  assert get('https://webnew.hosting.org.vn/esc-section-visibility-v1.txt?port=1')==b'ESC_SECTION_VISIBILITY=1\n'
