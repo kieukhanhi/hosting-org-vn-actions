@@ -41,9 +41,11 @@ jobs:
           cache-dependency-path: source/pnpm-lock.yaml
       - working-directory: source
         run: pnpm install --frozen-lockfile --prefer-offline
-      - run: cp scripts/hosting/hosting-promo-renderer.test.ts source/scripts/
+      - run: cp scripts/hosting/hosting-promo-renderer.test.ts source/scripts/esc-fragment-renderer.test.ts
       - working-directory: source
-        run: pnpm exec vitest run scripts/hosting-promo-renderer.test.ts src/lib/promotions/smartPromotionBanner.behavior.test.ts src/lib/promotions/smartPromotionData.test.ts
+        run: |
+          pnpm exec vitest run --config vitest.mini.config.ts
+          pnpm exec vitest run src/lib/promotions/smartPromotionBanner.behavior.test.ts src/lib/promotions/smartPromotionData.test.ts
       - name: Pass actual component markup through PHP publication parser
         run: |
           php <<'PHP'
