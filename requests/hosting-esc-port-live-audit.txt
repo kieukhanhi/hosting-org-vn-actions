@@ -1,2 +1,2 @@
 mode=ai_admin
-attempt=4
+attempt=public-guard
