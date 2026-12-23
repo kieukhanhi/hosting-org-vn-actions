@@ -23,6 +23,10 @@ if pathlib.Path('requests/hosting-esc-port-live-audit.txt').read_text().strip().
     body=data.decode('utf-8');start=body.index("add_action('plugins_loaded'");end=body.index('}, 20);',start)+len('}, 20);');fragment=body[start:end];assert len(fragment)<2500 and 'API_KEY' not in fragment and 'sk-' not in fragment
     print('HOSTING_AI_PUBLIC_HOOK',json.dumps(fragment))
     print('HOSTING_AI_LLM_CAPABILITIES',json.dumps({k:v in data for k,v in {'admin_transport':b'function askAdmin(', 'admin_lane':b"'admin' =>",'configuration_page':b'function esc_llm_admin_page(', 'global_context':b'function esc_llm_global_context(', 'user_context':b'function esc_llm_user_context('}.items()}))
+   if p.name=='Planner.php':
+    print('HOSTING_AI_PUBLIC_LEGACY_PATH',json.dumps({k:v in data for k,v in {'groq_constant':b'GROQ_API_KEY','gemini_constant':b'GEMINI_API_KEY','groq_provider':b'api.groq.com','gemini_provider':b'generativelanguage.googleapis.com'}.items()}))
+   if p.name=='esc-agent.php':
+    print('HOSTING_AI_PUBLIC_ENTRY',json.dumps({k:v in data for k,v in {'rest_chat':b"'/chat'",'stream_ajax':b'esc_agent_chat_stream'}.items()}))
    if p.name=='esc-ai-connector.php':
     print('HOSTING_AI_CONNECTOR_CAPABILITIES',json.dumps({n:('function '+n+'(').encode() in data for n in ['esc_ai_connector_audit','esc_ai_connector_update_post','esc_ai_connector_with_internal_actor','esc_ai_connector_create_post_draft','esc_ai_connector_set_taxonomy_seo','esc_ai_connector_publish_post']}))
   # Existence only. Never download, print, decrypt or copy any secret material.
