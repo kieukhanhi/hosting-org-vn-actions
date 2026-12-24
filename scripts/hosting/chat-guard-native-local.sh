@@ -83,7 +83,7 @@ must($stats['model_calls']===1&&$stats['cache_hit']===19,'native WP database met
 echo "HOSTING_NATIVE_20_CACHE=PASS model_calls=1 hits=19\n";
 $guard=\EscAgent\Core\PublicChatGuard::stats();
 $profile=EscAgentLLMProfiles::load()['reception'][0];$config=EscAgentLLMProfiles::load();
-$reply=EscAgentLLMTransport::askAdmin($config['profiles'][$profile],$profile,'Fixture admin','Native local test',null,100);
+$reply=EscAgentLLMTransport::askAdmin($config['profiles'][$profile],$profile,'Fixture admin','Native local test',[],100);
 must($reply!==''&&$attempts===2&&\EscAgent\Core\PublicChatGuard::stats()['model_calls']===$guard['model_calls'],'admin transport remains independent');
 echo "HOSTING_NATIVE_ADMIN_TRANSPORT=PASS\n";
 require_once ABSPATH.'wp-admin/includes/plugin.php';
