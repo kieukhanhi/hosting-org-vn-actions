@@ -12,7 +12,7 @@ assert.equal(beforeMarker.release_id,process.env.EXPECTED_RELEASE_ID);
 const manifest=await (await get(site+'/data/hosting-live-mounts.json?qa='+Date.now())).json();
 const records=Object.entries(manifest.pageRoutes??{});
 const candidates=records.filter(([route,rec])=>route!=='/'&&!manifest.mounts[route]?.length&&records.filter(([,r])=>Number(r.id)===Number(rec.id)).length===1);
-const entry=candidates.find(([route])=>route==='/khuyen-mai')??candidates.find(([route])=>route==='/gioi-thieu')??candidates[0];
+const entry=candidates.find(([route])=>route==='/domain-application-forms')??candidates.find(([route])=>route==='/khuyen-mai')??candidates.find(([route])=>route==='/gioi-thieu')??candidates[0];
 assert.ok(entry,'No safe ordinary Page route for native no-op');
 const [route,rec]=entry;const id=Number(rec.id);
 assert.ok(Number.isSafeInteger(id)&&id>0);
