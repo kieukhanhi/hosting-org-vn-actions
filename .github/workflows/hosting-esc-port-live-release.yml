@@ -5,6 +5,7 @@ on:
     paths: ['releases/hosting-esc-port-live.json']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: hosting-org-vn-production
   cancel-in-progress: false
@@ -20,12 +21,20 @@ jobs:
         with:
           persist-credentials: false
       - id: pin
+        env:
+          GH_TOKEN: ${{github.token}}
         run: |
           python3 - <<'PY'
           import json,re,os
           p=json.load(open('releases/hosting-esc-port-live.json'))
           assert all(re.fullmatch('[a-f0-9]{40}',p[k]) for k in ('head','base','astro'))
           assert re.fullmatch('[0-9]+[.][0-9]+',p['release_id']) and type(p['qa_run']) is int
+          if p.get('mode')=='page_live':
+              import urllib.request
+              assert re.fullmatch('[a-f0-9]{40}',p['qa_head'])
+              req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(p['qa_run']),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Page-Live'})
+              with urllib.request.urlopen(req,timeout=30) as response:run=json.load(response)
+              assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==p['qa_head'] and run['path'].startswith('.github/workflows/hosting-page-live-php-qa.yml')
           if p.get('mode')=='ai_admin':
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
@@ -54,6 +63,8 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
+            wp-content/plugins/github-trigger/hosting-live-spool.php
+            wp-content/plugins/github-trigger/pages/endpoint.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
             wp-content/plugins/esc-visual-builder/includes/change-index.php
             wp-content/plugins/esc-visual-builder/includes/site-config.php
@@ -80,6 +91,8 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
+            wp-content/plugins/github-trigger/hosting-live-spool.php
+            wp-content/plugins/github-trigger/pages/endpoint.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
             wp-content/plugins/esc-visual-builder/includes/change-index.php
             wp-content/plugins/esc-visual-builder/includes/site-config.php
