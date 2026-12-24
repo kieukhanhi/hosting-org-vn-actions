@@ -810,6 +810,49 @@ def builder_item_labels_main(req):
  finally:ftp.close()
 
 
+def builder_delete_mark_main(req):
+ # Only validated preview mark/clear events; no CMS write or route changes.
+ import subprocess
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ path='wp-content/plugins/esc-visual-builder/includes/item-section-ui.php'
+ marker_url=cfg['frontend']+'/hosting-live-release.json?port=builder-delete-mark'
+ marker=json.loads(get(marker_url))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id']
+ common={'action':'check','host':cfg['host'],'target':cfg['target'],'probe_builder_origin':True}
+ before=signed.post(cfg,common)
+ assert before.get('builder_origin')=='https://webnew.hosting.org.vn' and before.get('builder_parent')=='https://admin.hosting.org.vn' and before.get('hosting_live_enabled') is True
+ old={path:(Path('backend-base')/path).read_bytes()}
+ new={path:(Path('backend-live')/path).read_bytes()}
+ assert sha(old[path])==req['predecessor']
+ expected=old[path]
+ replacements=[["      function clearItemSelection(){\n        ++selectionSequence;","      function clearItemSelection(){\n        send('esc-vb-item-delete-clear');\n        ++selectionSequence;"],["        if(!unchanged){\n          if(deleteDialog.open","        if(!unchanged){\n          send('esc-vb-item-delete-clear');\n          if(deleteDialog.open"],["      function closeDeleteDialog(){\n        if(deleteBusy && !deleteLoadingActive)return;\n        deleteSequence++;","      function closeDeleteDialog(){\n        if(deleteBusy && !deleteLoadingActive)return;\n        send('esc-vb-item-delete-clear');\n        deleteSequence++;"],["        const tableId=selectedTable,row=selectedRow,sequence=++deleteSequence;\n        deleteBusy=true;","        const tableId=selectedTable,row=selectedRow,sequence=++deleteSequence;\n        send('esc-vb-item-delete-clear');\n        deleteBusy=true;"],["          deletePending={tableId,row,version:schema.version,rowHash:schema.row_hashes[row]};\n          deleteContext","          deletePending={tableId,row,version:schema.version,rowHash:schema.row_hashes[row]};\n          // Mark only the validated current row. If a component has no\n          // visible row marker, leave its established delete capability intact.\n          send('esc-vb-item-delete-mark',{tableId,row,count:schema.items.length});\n          deleteContext"],["          deletePending=null;deleteConfirm.disabled=true;\n          deleteFeedback.style.color","          send('esc-vb-item-delete-clear');\n          deletePending=null;deleteConfirm.disabled=true;\n          deleteFeedback.style.color"],["      deleteDialog.addEventListener('cancel',event=>{\n        event.preventDefault();closeDeleteDialog();\n      });","      deleteDialog.addEventListener('cancel',event=>{\n        event.preventDefault();closeDeleteDialog();\n      });\n      deleteDialog.addEventListener('close',()=>{\n        if(!deleteDialog.open)send('esc-vb-item-delete-clear');\n      });"],["        if(selected.tableId!==selectedTable||selected.row!==selectedRow){\n          deleteFeedback","        if(selected.tableId!==selectedTable||selected.row!==selectedRow){\n          send('esc-vb-item-delete-clear');\n          deleteFeedback"],["        }catch(error){\n          deleteFeedback.style.color='#b32d2e';\n          deleteFeedback.textContent=error?.message||String(error);\n        }finally{\n          deleteBusy=false;","        }catch(error){\n          send('esc-vb-item-delete-clear');\n          deleteFeedback.style.color='#b32d2e';\n          deleteFeedback.textContent=error?.message||String(error);\n        }finally{\n          deleteBusy=false;"],["      function closeDeleteDialogAfterSave(){\n        deleteSequence++;","      function closeDeleteDialogAfterSave(){\n        send('esc-vb-item-delete-clear');\n        deleteSequence++;"]]
+ for a,z in replacements:
+  assert expected.count(a.encode())==1
+  expected=expected.replace(a.encode(),z.encode())
+ assert expected==new[path]
+ subprocess.run(['php','-l',str(Path('backend-live')/path)],check=True)
+ live.FILES=(path,);live.NEW=()
+ ftp=b.transport.connect()
+ try:
+  assert live.current(ftp,live.LIVE+path)==req['predecessor'],'Builder item UI production predecessor changed'
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   archive.writestr(path,old[path]);archive.writestr('manifest.json',json.dumps({path:req['predecessor']}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-builder-delete-mark-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('builder_origin')==before.get('builder_origin') and after.get('builder_parent')==before.get('builder_parent') and after.get('hosting_live_enabled') is True
+   assert json.loads(get(marker_url))==marker
+   routes=json.loads(get(cfg['backend']+'/wp-json/?port=builder-delete-mark'))['routes']
+   for route in ('item-schema','insert-item','update-item','delete-item','swap-items'):assert '/esc-builder/v1/'+route in routes
+   print('HOSTING_BUILDER_DELETE_MARK_RUNTIME=PASS preview_only marker_unchanged=1',flush=True)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_BUILDER_DELETE_MARK_PHP_DEPLOY=PASS files=1 no_cms_write=1',flush=True)
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
@@ -828,6 +871,7 @@ def main():
  if req.get('mode')=='ai_rag_origin_rebuild':return ai_rag_origin_rebuild_main(req)
  if req.get('mode')=='ai_conversation_label':return ai_conversation_label_main(req)
  if req.get('mode')=='builder_item_labels':return builder_item_labels_main(req)
+ if req.get('mode')=='builder_delete_mark':return builder_delete_mark_main(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
