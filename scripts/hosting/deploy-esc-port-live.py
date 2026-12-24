@@ -546,6 +546,48 @@ def column_schema_main(req):
  finally:ftp.close()
 
 
+
+def ai_chat_resource_guard_audit(req):
+ # FTPS audit only: no upload, no database write, no credentials printed.
+ import base64,urllib.parse,difflib,re
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ mu='wp-content/mu-plugins/'
+ paths=(mu+'esc-agent.php',mu+'esc-agent/src/Core/Agent.php',mu+'esc-zz-agent-conversations.php')
+ token=os.environ['SOURCE_REPO_PAT']
+ repo='https://api.github.com/repos/kieukhanhi/hosting-org-vn-php'
+ def api(url):
+  r=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'Hosting-Chat-Guard-Audit'})
+  with urllib.request.urlopen(r,timeout=30) as res:return json.load(res)
+ ftp=b.transport.connect()
+ try:
+  for p in paths:
+   dest=live.LIVE+p
+   actual=live.current(ftp,dest)
+   print('HOSTING_CHAT_AUDIT '+p+' actual='+str(actual),flush=True)
+   if actual is None:
+    assert p==paths[-1],'Missing established plugin file'
+    names=[Path(x).name for x in ftp.nlst(live.LIVE+mu) if 'conversation' in Path(x).name.lower()]
+    print('HOSTING_EXISTING_CONVERSATION_PLUGIN_NAMES '+json.dumps(names),flush=True)
+    continue
+   raw=io.BytesIO();ftp.retrbinary('RETR '+dest,raw.write);actual_bytes=raw.getvalue()
+   assert sha(actual_bytes)==actual
+   match=None
+   commits=api(repo+'/commits?'+urllib.parse.urlencode({'path':p,'sha':req['base'],'per_page':100}))
+   for commit in commits:
+    ref=commit['sha']
+    obj=api(repo+'/contents/'+urllib.parse.quote(p,safe='/')+'?ref='+ref)
+    data=base64.b64decode(obj['content'])
+    if sha(data)==actual:match=ref;break
+   if match:print('HOSTING_CHAT_AUDIT_EXACT_SOURCE '+p+' ref='+match,flush=True)
+   else:
+    old=(Path('backend-base')/p).read_bytes()
+    actual_lines=actual_bytes.decode('utf-8','replace').splitlines()
+    old_lines=old.decode('utf-8','replace').splitlines()
+    ops=[(tag,a,b,c,d) for tag,a,b,c,d in difflib.SequenceMatcher(None,actual_lines,old_lines,autojunk=False).get_opcodes() if tag!='equal']
+    print('HOSTING_CHAT_AUDIT_NO_SOURCE_MATCH '+p+' changed_ranges='+json.dumps(ops)+' actual_lines='+str(len(actual_lines))+' source_lines='+str(len(old_lines)),flush=True)
+  print('HOSTING_CHAT_PREDECESSOR_AUDIT_READ_ONLY=PASS',flush=True)
+ finally:ftp.close()
+
 def ai_chat_resource_guard_main(req):
  # Code-only resources guard + conversation navigation. Source checks and rollback
  # use the existing Hosting FTPS promotion with an immutable predecessor.
@@ -623,6 +665,7 @@ def main():
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
  if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
  if req.get('mode')=='ai_chat_resource_guard':return ai_chat_resource_guard_main(req)
+ if req.get('mode')=='ai_chat_resource_guard_audit':return ai_chat_resource_guard_audit(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
