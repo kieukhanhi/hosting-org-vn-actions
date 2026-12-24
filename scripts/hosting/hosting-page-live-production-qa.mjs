@@ -39,8 +39,9 @@ try{
  const raw=await readRaw();
  assert.equal(raw.status,'publish');assert.equal(raw.slug,rec.slug);
  const before=JSON.stringify(pick(raw));
- const beforeLogs=await (await get(wp+'/wp-json/astro/v1/get-page-logs?include_registry=1&qa='+Date.now())).json();
- assert.ok(!beforeLogs.logs.some(x=>Number(x.id)===id),'Page already has pending/Handoff work; refusing to confuse token evidence');
+ const logRows=async()=>{const data=await (await get(wp+'/wp-json/astro/v1/get-page-logs?include_registry=1&qa='+Date.now())).json();const rows=Array.isArray(data)?data:data.logs;assert.ok(Array.isArray(rows),'Page log response shape invalid');return rows;};
+ const beforeLogs=await logRows();
+ assert.ok(!beforeLogs.some(x=>Number(x.id)===id),'Page already has pending/Handoff work; refusing to confuse token evidence');
  const start=Date.now();
  // Native WordPress REST update with no modified editorial field. WordPress
  // save_post still runs; verify exact persisted source fields afterwards.
@@ -50,8 +51,8 @@ try{
  assert.equal(JSON.stringify(pick(after)),before,'Native update changed source content');
  let handoff=false;
  for(let i=0;i<90;i++){
-  const logs=await (await get(wp+'/wp-json/astro/v1/get-page-logs?include_registry=1&qa='+Date.now())).json();
-  const log=logs.logs.find(x=>Number(x.id)===id);
+  const logs=await logRows();
+  const log=logs.find(x=>Number(x.id)===id);
   if(log&&log.action==='modify'&&!log.revision){handoff=true;break;}
   await pause(1000);
  }
