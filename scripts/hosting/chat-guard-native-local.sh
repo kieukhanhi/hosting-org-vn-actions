@@ -86,6 +86,13 @@ $profile=EscAgentLLMProfiles::load()['reception'][0];$config=EscAgentLLMProfiles
 $reply=EscAgentLLMTransport::askAdmin($config['profiles'][$profile],$profile,'Fixture admin','Native local test',[],100);
 must($reply!==''&&$attempts===2&&\EscAgent\Core\PublicChatGuard::stats()['model_calls']===$guard['model_calls'],'admin transport remains independent');
 echo "HOSTING_NATIVE_ADMIN_TRANSPORT=PASS\n";
+PHP
+php fixture-test.php
+cat >fixture-menu.php <<'PHP'
+<?php
+define('WP_ADMIN',true);
+require __DIR__.'/wp-load.php';
+function must($x,$m){if(!$x)throw new RuntimeException($m);}
 require_once ABSPATH.'wp-admin/includes/plugin.php';
 wp_set_current_user(1);
 global $submenu;
@@ -94,4 +101,4 @@ $found=array_filter($submenu['esc-ai-admin-agent']??[],static fn($v)=>($v[2]??''
 must(count($found)===1,'conversation submenu parent/capability');
 echo "HOSTING_NATIVE_MENU=PASS\n";
 PHP
-php fixture-test.php
+php fixture-menu.php

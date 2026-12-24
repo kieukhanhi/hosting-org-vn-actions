@@ -2,7 +2,7 @@ name: Hosting native WordPress Agent isolated QA
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/hosting-chat-guard-native-qa.yml']
+    paths: ['.github/workflows/hosting-chat-guard-native-qa.yml', 'scripts/hosting/chat-guard-native-local.sh']
 permissions:
   contents: read
 jobs:
