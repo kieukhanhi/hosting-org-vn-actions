@@ -547,6 +547,35 @@ def column_schema_main(req):
 
 
 
+
+def ai_chat_dependency_audit(req):
+ # Read only public Agent source files; inspect byte hashes and method names, no secrets.
+ import re
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ repo='https://api.github.com/repos/kieukhanhi/hosting-org-vn-php'
+ token=os.environ['SOURCE_REPO_PAT']
+ def api(url):
+  r=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'Hosting-Agent-Dependency-Audit'})
+  with urllib.request.urlopen(r,timeout=30) as res:return json.load(res)
+ tree=api(repo+'/git/trees/'+req['base']+'?recursive=1')
+ assert not tree.get('truncated')
+ mu='wp-content/mu-plugins/'
+ files=[x for x in tree['tree'] if x.get('type')=='blob' and (re.fullmatch(r'wp-content/mu-plugins/esc-agent/src/(?:Core|Skills)/[A-Za-z0-9_/.-]+[.]php',x['path']) or re.fullmatch(r'wp-content/mu-plugins/esc-(?:zz-)?(?:agent|rag)[A-Za-z0-9_-]*[.]php',x['path']))]
+ ftp=b.transport.connect()
+ try:
+  for x in files:
+   p=x['path'];remote=live.LIVE+p
+   if not b.exists(ftp,remote):
+    print('HOSTING_AGENT_DEPENDENCY_ABSENT '+p,flush=True);continue
+   buf=io.BytesIO();ftp.retrbinary('RETR '+remote,buf.write);data=buf.getvalue()
+   gitsha=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+   if gitsha==x['sha']:print('HOSTING_AGENT_DEPENDENCY_IDENTICAL '+p,flush=True)
+   else:
+    methods=re.findall(rb'\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(',data)
+    print('HOSTING_AGENT_DEPENDENCY_DIVERGES '+p+' sha256='+sha(data)+' size='+str(len(data))+' methods='+','.join(x.decode() for x in methods),flush=True)
+  print('HOSTING_AGENT_DEPENDENCY_AUDIT_READ_ONLY=PASS',flush=True)
+ finally:ftp.close()
+
 def ai_chat_resource_guard_audit(req):
  # FTPS audit only: no upload, no database write, no credentials printed.
  import base64,urllib.parse,difflib,re
@@ -666,6 +695,7 @@ def main():
  if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
  if req.get('mode')=='ai_chat_resource_guard':return ai_chat_resource_guard_main(req)
  if req.get('mode')=='ai_chat_resource_guard_audit':return ai_chat_resource_guard_audit(req)
+ if req.get('mode')=='ai_chat_dependency_audit':return ai_chat_dependency_audit(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
