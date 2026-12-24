@@ -63,8 +63,9 @@ try{
   const isMarks=(ids)=>wait(async()=>JSON.stringify(await marks())===JSON.stringify([...ids].sort()));
   const pick=async id=>{
     const table=await child.locator(id).evaluate(n=>n.closest('[data-tablepress-preview]')?.getAttribute('data-tablepress-preview'));
-    await child.locator(id).click({position:{x:5,y:5}});
-    await wait(async()=> (await page.locator('#esc-vb-item-context').innerText()).startsWith(table+' ·') && await action.isVisible()&&await action.isEnabled());
+    await child.locator(id).click();
+    try{await wait(async()=> (await page.locator('#esc-vb-item-context').innerText()).startsWith(table+' ·') && await action.isVisible()&&await action.isEnabled());}
+    catch(e){throw Error('pick '+id+' expected '+table+' context='+await page.locator('#esc-vb-item-context').innerText()+' status='+await page.locator('#esc-vb-item-status').innerText()+' enabled='+await action.isEnabled()+' visible='+await action.isVisible()+' pageerrors='+JSON.stringify(errors));}
   };
   const open=async id=>{await pick(id);await action.click();await wait(()=>confirm.isEnabled());};
   const cancel=async()=>{await dismiss.click();await isMarks([]);};
