@@ -343,6 +343,9 @@ def page_live_audit(req):
  source=(Path('backend-base')/path).read_bytes()
  ftp=b.transport.connect()
  try:
+  for scope in ('hosting-live-publish.php','hosting-live-spool.php','pages/endpoint.php','hosting-live-worker.php'):
+   item='wp-content/plugins/github-trigger/'+scope
+   print('HOSTING_PAGE_PREDECESSOR '+scope+' source='+sha((Path('backend-base')/item).read_bytes())+' live='+str(live.current(ftp,live.LIVE+item)))
   data=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+path,data.write);actual=data.getvalue()
   assert len(actual)<100000 and actual.startswith(b'<?php')
   assert live.current(ftp,live.LIVE+path)==sha(actual)
