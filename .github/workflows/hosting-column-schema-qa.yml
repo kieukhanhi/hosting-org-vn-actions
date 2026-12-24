@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: f18f3162644e03ca2cd2ffa5e0353b9745ae7d65
+          ref: a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022
           token: ${{secrets.SOURCE_REPO_PAT}}
           persist-credentials: false
           sparse-checkout: |
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: f18f3162644e03ca2cd2ffa5e0353b9745ae7d65
+          ref: a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022
           token: ${{secrets.SOURCE_REPO_PAT}}
           persist-credentials: false
           sparse-checkout: |
