@@ -1,0 +1,76 @@
+name: Hosting Visual Builder item labels exact patch QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-builder-item-labels-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 86de6430e700205cd2844f3db27aaede06c8d51b
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: f58749d0b044109bef312ce38cf3de2dd0a1cca9
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: source
+          persist-credentials: false
+      - name: Verify exact patch and rendered controls
+        run: |
+          set -euo pipefail
+          path=wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+          php -l "source/$path"
+          cat > /tmp/render-item-labels.php <<'PHP'
+          <?php
+          define('ABSPATH', __DIR__);
+          function wp_json_encode($v){return json_encode($v);}
+          function rest_url($v){return 'https://admin.hosting.org.vn/wp-json/'.$v;}
+          function wp_create_nonce($v){return 'fixture';}
+          function esc_vb_table_editor_modes($v){return [];}
+          require $argv[1];
+          esc_vb_item_section_ui_scripts('https://webnew.hosting.org.vn', 1, 'fixture');
+          PHP
+          php /tmp/render-item-labels.php "baseline/$path" > /tmp/old-controls.html
+          php /tmp/render-item-labels.php "source/$path" > /tmp/new-controls.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          from html.parser import HTMLParser
+          path='wp-content/plugins/esc-visual-builder/includes/item-section-ui.php'
+          old=Path('baseline',path).read_bytes()
+          new=Path('source',path).read_bytes()
+          replacements=[["id=\"esc-vb-item-new\">+ Thêm item</button>","id=\"esc-vb-item-new\">Thêm</button>"],["id=\"esc-vb-item-edit\" hidden disabled>Sửa item đang chọn</button>","id=\"esc-vb-item-edit\" hidden disabled>Sửa</button>"],["id=\"esc-vb-item-duplicate\" disabled>Nhân bản item đang chọn</button>","id=\"esc-vb-item-duplicate\" disabled>Nhân bản</button>"],["id=\"esc-vb-item-delete\" hidden disabled style=\"color:#b32d2e;border-color:#b32d2e\">Xóa item đang chọn</button>","id=\"esc-vb-item-delete\" hidden disabled style=\"color:#b32d2e;border-color:#b32d2e\">Xóa</button>"]]
+          expected=old
+          for a,b in replacements:
+              assert expected.count(a.encode())==1
+              expected=expected.replace(a.encode(),b.encode())
+          assert new==expected
+          labels={'esc-vb-item-new':'Thêm','esc-vb-item-edit':'Sửa','esc-vb-item-duplicate':'Nhân bản','esc-vb-item-delete':'Xóa'}
+          class Buttons(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.active=None; self.buttons={}
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='button' and a.get('id') in labels:
+                      self.active=a['id']; self.buttons[self.active]=[a,'']
+              def handle_data(self,data):
+                  if self.active:self.buttons[self.active][1]+=data
+              def handle_endtag(self,tag):
+                  if tag=='button':self.active=None
+          a=Buttons();a.feed(Path('/tmp/old-controls.html').read_text())
+          b=Buttons();b.feed(Path('/tmp/new-controls.html').read_text())
+          assert set(a.buttons)==set(b.buttons)==set(labels)
+          assert any(a.buttons[k][1]!=v for k,v in labels.items())
+          assert all(b.buttons[k]==[a.buttons[k][0],v] for k,v in labels.items())
+          print('HOSTING_BUILDER_LABELS_RENDER=PASS exact_4_labels attributes_unchanged=1')
+          print('HOSTING_BUILDER_LABELS_SOURCE_SHA256', hashlib.sha256(old).hexdigest(),hashlib.sha256(new).hexdigest())
+          PY
