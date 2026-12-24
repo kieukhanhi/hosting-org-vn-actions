@@ -63,6 +63,13 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
+            wp-content/plugins/esc-table/admin/js/esc-column-schema.js
+            wp-content/plugins/esc-table/classes/class-import.php
+            wp-content/plugins/esc-table/includes/esc-column-schema.php
+            wp-content/plugins/esc-table/models/model-table.php
+            wp-content/plugins/esc-table/views/view-edit.php
+            wp-content/plugins/esc-visual-builder/includes/item-manager.php
+            wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
             wp-content/plugins/github-trigger/hosting-live-spool.php
             wp-content/plugins/github-trigger/pages/endpoint.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
@@ -91,6 +98,13 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-scope.php
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
+            wp-content/plugins/esc-table/admin/js/esc-column-schema.js
+            wp-content/plugins/esc-table/classes/class-import.php
+            wp-content/plugins/esc-table/includes/esc-column-schema.php
+            wp-content/plugins/esc-table/models/model-table.php
+            wp-content/plugins/esc-table/views/view-edit.php
+            wp-content/plugins/esc-visual-builder/includes/item-manager.php
+            wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
             wp-content/plugins/github-trigger/hosting-live-spool.php
             wp-content/plugins/github-trigger/pages/endpoint.php
             wp-content/plugins/esc-visual-builder/esc-visual-builder.php
