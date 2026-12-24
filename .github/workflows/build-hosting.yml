@@ -373,7 +373,7 @@ jobs:
           time python3 scripts/hosting/with-hosting-env.py prepare.py package
           echo "BUILD_SUCCESS=PASS" >> "$GITHUB_STEP_SUMMARY"
       - name: One-time isolated ESC parity renderer and slider test (build-only)
-        if: github.event_name == 'push' && env.ESC_DEPLOY_COMMIT == 'd0e9d9026df1db1e44a3e5d2d57451f50a7a4df2'
+        if: (github.event_name == 'push' && env.ESC_DEPLOY_COMMIT == 'd0e9d9026df1db1e44a3e5d2d57451f50a7a4df2') || (inputs.deploy != true && env.ESC_DEPLOY_COMMIT == '5477466f9a1ffe38aaf09eeba89bfebc876b2b84')
         timeout-minutes: 7
         shell: bash
         run: |
@@ -381,7 +381,7 @@ jobs:
           qa="$RUNNER_TEMP/hosting-esc-parity-private"
           install -d -m 700 "$qa" "$qa/.cache"
           cp -a source/dist "$qa/dist"
-          cp source/.cache/{tablepress,products}.json "$qa/.cache/"
+          cp source/.cache/{tablepress,products,pages}.json "$qa/.cache/"
           ln -s "$GITHUB_WORKSPACE/source/node_modules" "$qa/node_modules"
           npm install --prefix "$RUNNER_TEMP/hosting-port-playwright" --no-audit --no-fund playwright@1.56.1
           "$RUNNER_TEMP/hosting-port-playwright/node_modules/.bin/playwright" install chromium
