@@ -1,0 +1,56 @@
+name: Hosting Builder deletion red marker cross-origin browser QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-builder-delete-mark-qa.yml', 'scripts/hosting/builder-delete-mark-qa.mjs']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 0f01298ca8bab722475829974847c70d416e8888
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: d6e8605cfc5971378221da783eb727c2c74c492d
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: astro
+          persist-credentials: false
+          sparse-checkout: src/lib/wordpress/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Render actual PHP parent and execute real preview
+        run: |
+          set -euo pipefail
+          test "$(git -C backend rev-parse HEAD)" = "0f01298ca8bab722475829974847c70d416e8888"
+          test "$(git -C astro rev-parse HEAD)" = "d6e8605cfc5971378221da783eb727c2c74c492d"
+          path=wp-content/plugins/esc-visual-builder/includes/item-section-ui.php
+          php -l "backend/$path"
+          cat > /tmp/render-builder.php <<'PHP'
+          <?php
+          define('ABSPATH', __DIR__);
+          function wp_json_encode($v){return json_encode($v);}
+          function rest_url($v){return 'https://admin.hosting.org.vn/wp-json/'.$v;}
+          function wp_create_nonce($v){return 'fixture';}
+          function esc_vb_table_editor_modes($v){return [];}
+          require $argv[1];
+          esc_vb_item_section_ui_scripts('https://webnew.hosting.org.vn', 1, 'fixture');
+          PHP
+          php /tmp/render-builder.php "backend/$path" > /tmp/hosting-delete-parent.html
+          npm install --no-save --no-package-lock esbuild@0.27.0 playwright@1.56.1
+          node scripts/hosting/builder-delete-mark-qa.mjs
