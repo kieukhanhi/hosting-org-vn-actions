@@ -24,8 +24,8 @@ window.escVBSelectionBegin=()=>1;
 window.escVBSelectionFinish=()=>{};
 window.escVBGetTicket=async()=> 'a'.repeat(64);
 </script>`;
-const parentHtml=`<!doctype html><html><body><div id="esc-vb-layout" style="display:flex"><iframe id="esc-vb-frame" src="${FRONT}/fixture" style="width:800px;height:750px"></iframe><aside class="esc-vb-sidebar"></aside></div>${parentSetup}${parentBody}</body></html>`;
-const childHtml=`<!doctype html><html class="esc-builder-preview"><head><style>article,figure{padding:12px;margin:8px;background:#eee}img{width:12px;height:12px}</style></head><body>${fixtureRows}<script>${childCode}</script><script>window.fixtureDispose=FixtureBuilder.installBuilderSectionDrafts(document,${JSON.stringify(ADMIN)},payload=>parent.postMessage(payload,${JSON.stringify(ADMIN)}));window.fixtureReady=true;parent.postMessage({type:'esc-vb-ready'},${JSON.stringify(ADMIN)});</script></body></html>`;
+const parentHtml=`<!doctype html><html><head><meta charset="utf-8"></head><body><div id="esc-vb-layout" style="display:flex"><iframe id="esc-vb-frame" src="${FRONT}/fixture" style="width:800px;height:750px"></iframe><aside class="esc-vb-sidebar"></aside></div>${parentSetup}${parentBody}</body></html>`;
+const childHtml=`<!doctype html><html class="esc-builder-preview"><head><meta charset="utf-8"><style>article,figure{padding:12px;margin:8px;background:#eee}img{width:12px;height:12px}</style></head><body>${fixtureRows}<script>${childCode}</script><script>window.fixtureDispose=FixtureBuilder.installBuilderSectionDrafts(document,${JSON.stringify(ADMIN)},payload=>parent.postMessage(payload,${JSON.stringify(ADMIN)}));window.fixtureReady=true;parent.postMessage({type:'esc-vb-ready'},${JSON.stringify(ADMIN)});</script></body></html>`;
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1440,height:900}});
 let writes=[],delayed=false;
@@ -33,8 +33,8 @@ const schemas={single:1,cards:2,invalid:1,missing:1,simple:2,fail:1,home_00:1};
 function schema(id){const count=schemas[id]??1;return {table_id:id,items:Array.from({length:count},(_,i)=>({title:id+'-'+i})),row_hashes:Array.from({length:count},()=>id==='invalid'?'wrong':'f'.repeat(64)),version:'v1',can_add:true,can_edit:true};}
 await context.route('**/*',async route=>{
   const url=new URL(route.request().url());
-  if(url.origin===ADMIN&&url.pathname==='/fixture')return route.fulfill({body:parentHtml,contentType:'text/html'});
-  if(url.origin===FRONT&&url.pathname==='/fixture')return route.fulfill({body:childHtml,contentType:'text/html'});
+  if(url.origin===ADMIN&&url.pathname==='/fixture')return route.fulfill({body:parentHtml,contentType:'text/html; charset=utf-8'});
+  if(url.origin===FRONT&&url.pathname==='/fixture')return route.fulfill({body:childHtml,contentType:'text/html; charset=utf-8'});
   if(url.origin===ADMIN&&url.pathname==='/wp-json/esc-builder/v1/item-schema'){
     const p=route.request().postDataJSON();
     if(delayed){await new Promise(r=>setTimeout(r,700));delayed=false;}
