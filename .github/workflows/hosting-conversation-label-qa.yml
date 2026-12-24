@@ -39,8 +39,8 @@ jobs:
           old=Path('baseline',p).read_bytes()
           new=Path('source',p).read_bytes()
           a='Hội thoại AI ESC'.encode();b='Hội thoại TC'.encode()
-          assert old.count(a)==5 and new==old.replace(a,b) and new.count(b)==5
-          print('HOSTING_CONVERSATION_LABEL_ONLY=PASS exact_5_visible_labels')
+          assert old.count(a)==6 and new==old.replace(a,b) and new.count(b)==6
+          print('HOSTING_CONVERSATION_LABEL_ONLY=PASS exact_6_visible_labels')
           PY
           cd source
           php -l "$root/esc-zz-agent-conversations.php"
