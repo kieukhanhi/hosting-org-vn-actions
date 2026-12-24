@@ -2,7 +2,7 @@ name: Hosting chat guard and conversation production acceptance
 on:
   push:
     branches: [main]
-    paths: ['requests/hosting-chat-resource-live-qa.txt']
+    paths: ['requests/hosting-chat-resource-live-qa.txt', 'scripts/hosting/chat-resource-live-qa.py']
 permissions:
   contents: read
 jobs:

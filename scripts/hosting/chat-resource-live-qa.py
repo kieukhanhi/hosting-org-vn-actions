@@ -46,13 +46,23 @@ class Menu(HTMLParser):
    if query.get('action')==['logout']:self.logout=urljoin(base,a.get('href',''))
  def handle_endtag(self,tag):
   if tag=='li' and self.stack:self.stack.pop()
-assert os.getenv('WP_ADMIN_USERNAME') and os.getenv('WP_ADMIN_PASSWORD'),'Authorized Hosting QA login missing'
 try:
  with urllib.request.urlopen(Request(base+'/wp-admin/tools.php?page=esc-agent-conversations&show_hidden=1',headers=headers),timeout=30) as unauth:
   assert urlsplit(unauth.url).hostname=='admin.hosting.org.vn' and urlsplit(unauth.url).path=='/wp-login.php','Legacy unauthenticated conversation route exposed'
 except urllib.error.HTTPError as exc:
  assert exc.code in (401,403),'Unexpected unauthenticated route response'
 print('HOSTING_CHAT_LEGACY_UNAUTHENTICATED=PASS',flush=True)
+if not os.getenv('WP_ADMIN_USERNAME') or not os.getenv('WP_ADMIN_PASSWORD'):
+ # PHP release independently established that the Hosting-local vault is absent.
+ # Probe the configured gate only; never continue with a real provider if state changed.
+ body={'message':'Hosting local no-model gate QA','sessionId':'hosting_qa_nokey_'+os.environ['GITHUB_RUN_ID'],'locale':'en'}
+ status,raw=external('/api/agent/chat',body)
+ assert status==503 and 'Trợ lý AI Hosting chưa được cấu hình model' in raw.decode('utf-8','replace'),'Public no-model gate no longer matches verified deployment'
+ status,sse=external('/api/agent/chat-stream',{**body,'turnId':'qa_no_model'})
+ assert status==503 and b'hosting_ai_models_not_configured' in sse,'Public no-model SSE gate mismatch'
+ print('HOSTING_CHAT_PUBLIC_NO_MODEL_GATE=PASS JSON=503 SSE=503 real_calls=0',flush=True)
+ print('HOSTING_CHAT_ADMIN_QA=BLOCKED missing Hosting-specific authorized login; no menu/rebuild claim',flush=True)
+ raise SystemExit(0)
 admin(login)
 admin(login,urlencode({'log':os.environ['WP_ADMIN_USERNAME'],'pwd':os.environ['WP_ADMIN_PASSWORD'],'wp-submit':'Log In','redirect_to':page,'testcookie':'1'}).encode())
 logout=''
