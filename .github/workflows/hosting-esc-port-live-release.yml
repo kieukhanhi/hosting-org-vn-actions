@@ -29,6 +29,13 @@ jobs:
           p=json.load(open('releases/hosting-esc-port-live.json'))
           assert all(re.fullmatch('[a-f0-9]{40}',p[k]) for k in ('head','base','astro'))
           assert re.fullmatch('[0-9]+[.][0-9]+',p['release_id']) and type(p['qa_run']) is int
+          if p.get('mode')=='column_schema':
+              import urllib.request
+              for run_id,expected_head,expected_path in ((p['qa_run'],p['qa_head'],'.github/workflows/hosting-column-schema-qa.yml'),(p['native_qa_run'],p['native_qa_head'],'.github/workflows/hosting-column-native-local.yml')):
+                  assert type(run_id) is int and re.fullmatch('[a-f0-9]{40}',expected_head)
+                  req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Columns'})
+                  with urllib.request.urlopen(req,timeout=30) as response:run=json.load(response)
+                  assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==expected_head and run['path'].startswith(expected_path)
           if p.get('mode')=='page_live':
               import urllib.request
               assert re.fullmatch('[a-f0-9]{40}',p['qa_head'])
