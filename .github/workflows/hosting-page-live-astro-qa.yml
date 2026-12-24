@@ -11,6 +11,6 @@ jobs:
         with:
           repository: kieukhanhi/hosting-org-vn-astro
           token: ${{ secrets.SOURCE_REPO_PAT }}
-          ref: 4fb2bed100615bc56ed6e314c154548089cecd83
+          ref: 5477466f9a1ffe38aaf09eeba89bfebc876b2b84
           persist-credentials: false
       - run: node --test tests/hosting-page-live-edits.test.mjs
