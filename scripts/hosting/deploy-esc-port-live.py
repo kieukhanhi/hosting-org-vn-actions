@@ -466,6 +466,16 @@ def column_schema_audit(req):
    old=None if p in COLUMN_NEW else sha((Path('backend-base')/p).read_bytes())
    present=live.current(ftp,live.LIVE+p)
    print('HOSTING_COLUMNS_PREDECESSOR '+p+' expected='+str(old)+' actual='+str(present),flush=True)
+  if req.get('inspect_view_predecessor') is True:
+   import difflib
+   p='wp-content/plugins/esc-table/views/view-edit.php'
+   source=(Path('backend-base')/p).read_bytes()
+   assert sha(source)=='89fab81726ba411db556e27af9d3c932577ca122241a6ccbd7bc2cf49fe9629a'
+   data=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+p,data.write);actual=data.getvalue()
+   assert len(actual)<100000 and sha(actual)=='cbfdf16e46d7d47726445c5e9b747fb64b54de8cb291dd2661b7302c633ab642'
+   diff=''.join(difflib.unified_diff(source.decode('utf-8').splitlines(True),actual.decode('utf-8').splitlines(True),fromfile='repository view-edit',tofile='installed view-edit'))
+   assert len(diff)<25000
+   print(diff,flush=True)
   print('HOSTING_COLUMNS_AUDIT_READ_ONLY_PASS',flush=True)
  finally:ftp.close()
 
