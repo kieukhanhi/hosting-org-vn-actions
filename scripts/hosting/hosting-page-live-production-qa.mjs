@@ -58,6 +58,13 @@ try{
  }
  assert.ok(handoff,'Native Page revision was not acknowledged through Live Build handoff');
  const elapsed=Date.now()-start;
+ const [legacy,combined]=await Promise.all([
+  get(wp+'/wp-json/astro/v1/get-page-logs?qa='+Date.now()).then(r=>r.json()),
+  get(wp+'/wp-json/astro/v1/get-page-logs?include_registry=1&qa='+Date.now()).then(r=>r.json())
+ ]);
+ assert.ok(Array.isArray(legacy)&&Array.isArray(combined.logs)&&Array.isArray(combined.registry)&&Array.isArray(combined.ssr),'Production default/combined Page log contract mismatch');
+ for(const rows of [legacy,combined.logs])assert.ok(rows.some(x=>Number(x.id)===id&&x.action==='modify'&&!x.revision),'Synthetic Page handoff missing from one response shape');
+
  assert.deepEqual(await marker(),beforeMarker,'Unexpected Full Build marker change');
  assert.equal(hash(await publicHtml('/')),unrelatedBefore,'Unrelated homepage changed');
  const bodyAfter=await publicHtml(route);
