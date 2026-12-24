@@ -392,7 +392,10 @@ def page_live_main(req):
   for route in ('/','/trang-chu'):
    body=get('https://webnew.hosting.org.vn'+route+'?port=page_live')
    assert b'<!--esc-page-html:' in body and b'<!--esc-page-seo:basic:begin-->' in body,'Page marker absent '+route
-  print('HOSTING_PAGE_LIVE_RUNTIME_PASS signed_fence=1 marker_unchanged=1 public_smoke=2')
+  legacy=json.loads(get(cfg['backend']+'/wp-json/astro/v1/get-page-logs?port=page_live'))
+  combined=json.loads(get(cfg['backend']+'/wp-json/astro/v1/get-page-logs?include_registry=1&port=page_live'))
+  assert isinstance(legacy,list) and isinstance(combined,dict) and isinstance(combined.get('logs'),list) and isinstance(combined.get('registry'),list) and isinstance(combined.get('ssr'),list),'Page endpoint response contract failed'
+  print('HOSTING_PAGE_LIVE_RUNTIME_PASS signed_fence=1 marker_unchanged=1 public_smoke=2 legacy_and_combined=1')
  ftp=b.transport.connect()
  try:
   for p in files:assert live.current(ftp,live.LIVE+p)==sha(old[p]),'Unexpected production predecessor '+p
