@@ -102,3 +102,22 @@ must(count($found)===1,'conversation submenu parent/capability');
 echo "HOSTING_NATIVE_MENU=PASS\n";
 PHP
 php fixture-menu.php
+cat >fixture-rag-migrate.php <<'PHP'
+<?php
+require __DIR__.'/wp-load.php';
+function must($x,$m){if(!$x)throw new RuntimeException($m);}
+wp_set_current_user(1);
+$id=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Hosting fixture DNS','post_name'=>'hosting-fixture-dns','post_content'=>'Hướng dẫn cấu hình DNS của Hosting fixture.'],true);
+must(!is_wp_error($id),'local fixture Page insert');update_post_meta($id,'product_lang','vi');
+$base=EscAgentLocalRag::directory();
+file_put_contents($base.'/ready.json',json_encode(['documents'=>1,'origin'=>'https://esc.vn']));
+EscAgentLocalRag::bootstrap();EscAgentLocalRag::bootstrap();
+must((bool)wp_next_scheduled('esc_rag_build_batch'),'real WP existing Cron migration scheduled');
+EscAgentLocalRag::buildBatch();
+$stats=json_decode(file_get_contents($base.'/ready.json'),true);
+must(($stats['origin']??'')==='https://webnew.hosting.org.vn'&&($stats['foreign_origin_documents_ignored']??-1)===0&&($stats['documents']??0)>=1,'real WP local generated index');
+$hits=EscAgentLocalRag::search('cấu hình DNS Hosting','vi');
+must(count($hits)>=1&&str_starts_with($hits[0]['url'],'https://webnew.hosting.org.vn/'),'actual local WordPress result');
+echo "HOSTING_NATIVE_RAG_ORIGIN_REBUILD=PASS\n";
+PHP
+php fixture-rag-migrate.php

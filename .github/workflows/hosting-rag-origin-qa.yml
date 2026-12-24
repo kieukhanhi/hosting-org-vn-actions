@@ -1,0 +1,41 @@
+name: Hosting local RAG origin migration isolated regression
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-rag-origin-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 4d6b37bf3fa0ac07e64ae4dafd65e0eed568f681
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: db3ad5bb9a0a143506b0c526575abfaa9adfa054
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: candidate
+          persist-credentials: false
+      - name: Red green automatic migration and existing local RAG regressions
+        run: |
+          set -euo pipefail
+          root=wp-content/mu-plugins
+          test "$(git -C baseline rev-parse HEAD)" = "4d6b37bf3fa0ac07e64ae4dafd65e0eed568f681"
+          test "$(git -C candidate rev-parse HEAD)" = "db3ad5bb9a0a143506b0c526575abfaa9adfa054"
+          cp candidate/$root/tests/hosting-rag-origin-rebuild-regression.php baseline/$root/tests/
+          if php baseline/$root/tests/hosting-rag-origin-rebuild-regression.php >/tmp/rag-origin-red 2>&1; then echo 'baseline unexpectedly passed'; exit 1; fi
+          grep -q 'stale Hosting RAG origin must schedule exactly one official rebuild' /tmp/rag-origin-red
+          echo HOSTING_RAG_ORIGIN_RED=PASS
+          cd candidate
+          php -l "$root/esc-zz-agent-rag.php"
+          php "$root/tests/hosting-rag-origin-rebuild-regression.php"
+          php "$root/tests/esc-rag-regression.php"
+          php "$root/tests/esc-rag-tablepress-addon-regression.php"
