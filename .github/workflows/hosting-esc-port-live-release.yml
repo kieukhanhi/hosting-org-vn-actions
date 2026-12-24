@@ -54,6 +54,10 @@ jobs:
               assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==p['qa_head'] and run['path'].startswith('.github/workflows/hosting-public-chat-guard-qa.yml')
               local=open('.github/workflows/hosting-public-chat-guard-qa.yml').read()
               assert ('ref: '+p['head']) in local and ('ref: '+p['base']) in local,'QA/source pin mismatch'
+              req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(p['native_qa_run']),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Native-Agent-QA'})
+              with urllib.request.urlopen(req,timeout=30) as response:native=json.load(response)
+              assert native['status']=='completed' and native['conclusion']=='success' and native['head_sha']==p['native_qa_head'] and native['path'].startswith('.github/workflows/hosting-chat-guard-native-qa.yml')
+              assert ('ref: '+p['head']) in open('.github/workflows/hosting-chat-guard-native-qa.yml').read()
           if p.get('mode')=='ai_public_guard':
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-agent/src/Core/Planner.php','esc-agent/src/Core/ConversationAudit.php','esc-zz-agent-llm-manager.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
@@ -97,6 +101,16 @@ jobs:
             wp-content/mu-plugins/esc-ai-connector.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
             wp-content/mu-plugins/esc-agent.php
+            wp-content/mu-plugins/esc-agent/src/Core/ProductSpecExtractor.php
+            wp-content/mu-plugins/esc-agent/src/Core/Context.php
+            wp-content/mu-plugins/esc-agent/src/Core/RagIndex.php
+            wp-content/mu-plugins/esc-agent/src/Core/SkillExecutor.php
+            wp-content/mu-plugins/esc-agent/src/Skills/CheckDomainSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/ProductDetailSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/ProductSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/PromotionSkill.php
+            wp-content/mu-plugins/esc-zz-agent-rag.php
+            wp-content/mu-plugins/esc-zzz-agent-rag-tablepress.php
             wp-content/mu-plugins/esc-agent/src/Core/PublicChatGuard.php
             wp-content/mu-plugins/esc-agent/src/Core/Agent.php
             wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php
@@ -136,6 +150,16 @@ jobs:
             wp-content/plugins/esc-visual-builder/includes/text-editor.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
             wp-content/mu-plugins/esc-agent.php
+            wp-content/mu-plugins/esc-agent/src/Core/ProductSpecExtractor.php
+            wp-content/mu-plugins/esc-agent/src/Core/Context.php
+            wp-content/mu-plugins/esc-agent/src/Core/RagIndex.php
+            wp-content/mu-plugins/esc-agent/src/Core/SkillExecutor.php
+            wp-content/mu-plugins/esc-agent/src/Skills/CheckDomainSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/ProductDetailSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/ProductSkill.php
+            wp-content/mu-plugins/esc-agent/src/Skills/PromotionSkill.php
+            wp-content/mu-plugins/esc-zz-agent-rag.php
+            wp-content/mu-plugins/esc-zzz-agent-rag-tablepress.php
             wp-content/mu-plugins/esc-agent/src/Core/PublicChatGuard.php
             wp-content/mu-plugins/esc-agent/src/Core/Agent.php
             wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php

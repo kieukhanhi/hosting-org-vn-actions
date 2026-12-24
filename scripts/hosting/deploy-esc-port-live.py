@@ -624,7 +624,7 @@ def ai_chat_resource_guard_main(req):
  # use the existing Hosting FTPS promotion with an immutable predecessor.
  import subprocess,urllib.error,re
  mu='wp-content/mu-plugins/'
- files=tuple(mu+p for p in ('esc-agent/src/Core/PublicChatGuard.php','esc-agent/src/Core/ProductSpecExtractor.php','esc-agent/src/Core/ConversationAudit.php','esc-agent/src/Core/Context.php','esc-agent/src/Core/RagIndex.php','esc-agent/src/Core/SkillExecutor.php','esc-agent/src/Skills/CheckDomainSkill.php','esc-agent/src/Skills/ProductDetailSkill.php','esc-agent/src/Skills/ProductSkill.php','esc-agent/src/Skills/PromotionSkill.php','esc-zz-agent-rag.php','esc-agent/src/Core/Agent.php','esc-agent.php','esc-zz-agent-llm-manager.php','esc-zz-agent-conversations.php'))
+ files=tuple(mu+p for p in ('esc-agent/src/Core/PublicChatGuard.php','esc-agent/src/Core/ProductSpecExtractor.php','esc-agent/src/Core/ConversationAudit.php','esc-agent/src/Core/Context.php','esc-agent/src/Core/RagIndex.php','esc-agent/src/Core/SkillExecutor.php','esc-agent/src/Skills/CheckDomainSkill.php','esc-agent/src/Skills/ProductDetailSkill.php','esc-agent/src/Skills/ProductSkill.php','esc-agent/src/Skills/PromotionSkill.php','esc-zz-agent-rag.php','esc-zzz-agent-rag-tablepress.php','esc-agent/src/Core/Agent.php','esc-agent.php','esc-zz-agent-llm-manager.php','esc-zz-agent-conversations.php'))
  assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
  marker_url=cfg['frontend']+'/hosting-live-release.json?port=chat-resource-guard'
@@ -655,7 +655,7 @@ def ai_chat_resource_guard_main(req):
    assert new[p]!=old[p]
   domain_path=mu+'esc-agent/src/Skills/CheckDomainSkill.php'
   # The shared public ESC domain-check endpoints must already be present in Hosting's live implementation.
-  assert all(endpoint in old[domain_path] for endpoint in (b'https://esc.vn/api/checkdomain',b'https://member.esc.vn/checkdomain/checkdomain_member.php')),'Hosting shared domain check endpoints not established; no release'
+  assert b'https://esc.vn/api/checkdomain' in old[domain_path] and b'https://esc.vn/api/checkdomain' in new[domain_path] and b'https://member.esc.vn/checkdomain/checkdomain_member.php' not in new[domain_path],'Hosting shared public domain check contract changed; no release'
   print('HOSTING_CHAT_SHARED_DOMAIN_PROVIDER_PREEXISTING=PASS',flush=True)
   # Merely check presence; never retrieve or inspect private credential data.
   def vault_presence():return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
