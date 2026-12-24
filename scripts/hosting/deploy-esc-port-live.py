@@ -466,6 +466,12 @@ def column_schema_audit(req):
    old=None if p in COLUMN_NEW else sha((Path('backend-base')/p).read_bytes())
    present=live.current(ftp,live.LIVE+p)
    print('HOSTING_COLUMNS_PREDECESSOR '+p+' expected='+str(old)+' actual='+str(present),flush=True)
+  if req.get('inspect_cell_assets') is True:
+   for asset in ('wp-content/plugins/esc-table/admin/css/esc-cell-visual-preview.css','wp-content/plugins/esc-table/admin/js/esc-cell-visual-preview.js'):
+    old=(Path('backend-base')/asset).read_bytes()
+    new=(Path('backend-live')/asset).read_bytes()
+    assert old==new
+    print('HOSTING_COLUMNS_CELL_PREVIEW_ASSET '+asset+' expected='+sha(old)+' actual='+str(live.current(ftp,live.LIVE+asset)),flush=True)
   if req.get('inspect_view_predecessor') is True:
    import difflib
    p='wp-content/plugins/esc-table/views/view-edit.php'
@@ -480,6 +486,20 @@ def column_schema_audit(req):
  finally:ftp.close()
 
 
+def column_view_predecessor(source):
+ # Restore exact observed HTML-only runtime view for backup/rollback. The
+ # repository's previously approved visual preview feature is already in new.
+ text=source.decode('utf-8')
+ for line in ["\t\twp_enqueue_style( 'esc-table-cell-visual-preview', plugins_url( 'admin/css/esc-cell-visual-preview.css', TABLEPRESS__FILE__ ), array( 'tablepress-edit' ), '1.2.0' );\n","\t\twp_enqueue_script( 'esc-table-cell-visual-preview', plugins_url( 'admin/js/esc-cell-visual-preview.js', TABLEPRESS__FILE__ ), array( 'jquery-core', 'wpdialogs', 'tablepress-edit' ), '1.2.0', true );\n"]:
+  assert text.count(line)==1
+  text=text.replace(line,'',1)
+ old="\t\t<div id=\"esc-table-preview-tabs\" class=\"esc-table-preview-tabs\" role=\"tablist\" aria-label=\"Chế độ soạn thảo ô\">\n\t\t\t<button type=\"button\" id=\"esc-table-tab-html\" role=\"tab\" aria-selected=\"true\" aria-controls=\"esc-table-html-panel\" class=\"is-active\">HTML</button>\n\t\t\t<button type=\"button\" id=\"esc-table-tab-visual\" role=\"tab\" aria-selected=\"false\" aria-controls=\"esc-table-visual-panel\" tabindex=\"-1\">Trực quan (xem trước)</button>\n\t\t</div>\n\t\t<div id=\"esc-table-html-panel\" role=\"tabpanel\" aria-labelledby=\"esc-table-tab-html\">\n\t\t\t<label id=\"advanced-editor-label\" for=\"advanced-editor-content\" class=\"screen-reader-text\"><?php esc_html_e( 'Advanced Editor', 'tablepress' ); ?></label>\n\t\t\t<?php\n\t\t\t$wp_editor_options = array(\n\t\t\t\t'textarea_rows' => 10,\n\t\t\t\t'tinymce'       => false,\n\t\t\t\t'quicktags'     => array(\n\t\t\t\t\t'buttons' => 'strong,em,link,del,ins,img,code,spell,close',\n\t\t\t\t),\n\t\t\t);\n\t\t\twp_editor( '', 'advanced-editor-content', $wp_editor_options );\n\t\t\t?>\n\t\t</div>\n\t\t<div id=\"esc-table-visual-panel\" role=\"tabpanel\" aria-labelledby=\"esc-table-tab-visual\" hidden>\n\t\t\t<p class=\"description\">Bấm vào ảnh trong bản xem trước để chỉnh thuộc tính HTML (alt, sizes, srcset, width, height hoặc thuộc tính khác). Các nội dung ngoài thẻ ảnh sẽ được giữ nguyên.</p>\n\t\t\t<iframe id=\"esc-table-visual-frame\" title=\"Xem trước nội dung ô ESC Table\" sandbox=\"allow-same-origin\" referrerpolicy=\"no-referrer\"></iframe>\n\t\t\t<section id=\"esc-table-image-editor\" class=\"esc-table-image-editor\" hidden aria-label=\"Thuộc tính ảnh\">\n\t\t\t\t<h3 id=\"esc-table-image-heading\">Thuộc tính ảnh</h3>\n\t\t\t\t<p id=\"esc-table-image-message\" class=\"description\" role=\"status\" aria-live=\"polite\"></p>\n\t\t\t\t<div id=\"esc-table-image-picker\" class=\"esc-table-image-picker\" aria-label=\"Chọn hình ảnh trong ô\"></div>\n\t\t\t\t<div id=\"esc-table-image-attributes\"></div>\n\t\t\t\t<div class=\"esc-table-attribute-add\">\n\t\t\t\t\t<label>Tên thuộc tính <input id=\"esc-table-new-attribute\" type=\"text\" placeholder=\"Ví dụ: sizes, fetchpriority, data-id\" autocomplete=\"off\"></label>\n\t\t\t\t\t<label>Giá trị <input id=\"esc-table-new-value\" type=\"text\" placeholder=\"Giá trị tùy chỉnh\" autocomplete=\"off\"></label>\n\t\t\t\t\t<button type=\"button\" class=\"button\" id=\"esc-table-attribute-add-button\">+ Thêm thuộc tính</button>\n\t\t\t\t</div>\n\t\t\t</section>\n\t\t</div>"
+ previous="\t\t<label id=\"advanced-editor-label\" for=\"advanced-editor-content\" class=\"screen-reader-text\"><?php esc_html_e( 'Advanced Editor', 'tablepress' ); ?></label>\n\t\t<?php\n\t\t$wp_editor_options = array(\n\t\t\t'textarea_rows' => 10,\n\t\t\t'tinymce'       => false,\n\t\t\t'quicktags'     => array(\n\t\t\t\t'buttons' => 'strong,em,link,del,ins,img,code,spell,close',\n\t\t\t),\n\t\t);\n\t\twp_editor( '', 'advanced-editor-content', $wp_editor_options );\n\t\t?>"
+ assert text.count(old)==1
+ restored=text.replace(old,previous,1).encode('utf-8')
+ assert sha(restored)=='cbfdf16e46d7d47726445c5e9b747fb64b54de8cb291dd2661b7302c633ab642'
+ return restored
+
 def column_schema_main(req):
  # Code-only native editor release. No WordPress content or settings writes.
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
@@ -491,6 +511,8 @@ def column_schema_main(req):
  assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
  files=COLUMN_FILES
  old={p:None if p in COLUMN_NEW else (Path('backend-base')/p).read_bytes() for p in files}
+ view='wp-content/plugins/esc-table/views/view-edit.php'
+ old[view]=column_view_predecessor(old[view])
  new={p:(Path('backend-live')/p).read_bytes() for p in files}
  assert all(new[p] and new[p]!=old[p] and len(new[p])<1024*1024 for p in files)
  assert set(req['predecessors'])==set(files)
