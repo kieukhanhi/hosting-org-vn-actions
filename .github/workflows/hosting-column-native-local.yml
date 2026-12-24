@@ -1,0 +1,62 @@
+name: Hosting isolated WordPress native acceptance
+on:
+  push:
+    branches: [qa/hosting-column-schema-20261224]
+    paths: ['.github/workflows/hosting-column-native-local.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
+    services:
+      db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: fixture-root-only
+          MARIADB_DATABASE: escfixture
+          MARIADB_USER: escfixture
+          MARIADB_PASSWORD: fixture-only-password
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          persist-credentials: false
+          path: backend
+          sparse-checkout: |
+            /*.php
+            /wp-admin/
+            /wp-includes/
+            /wp-content/plugins/esc-table/
+            /wp-content/plugins/esc-visual-builder/
+            /wp-content/plugins/github-trigger/vcs-mini-events.php
+            /wp-content/plugins/github-trigger/vcs-hook.php
+            /wp-content/plugins/github-trigger/hosting-live-products.php
+            /wp-content/themes/vibe-code-theme/inc/tablepress/index.php
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare disposable local PHP
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq php-cli php-mysql php-xml php-mbstring php-curl php-zip php-gd php-intl curl >/dev/null
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Install isolated WordPress and real plugin
+        run: bash scripts/hosting-column-local-install.sh
+      - name: Actual native admin Save, stale, copy and import
+        run: |
+          node --check scripts/hosting-column-native-local.mjs
+          node scripts/hosting-column-native-local.mjs
+      - name: Local PHP diagnostics on failure
+        if: failure()
+        run: tail -100 /tmp/esc-column-wp-server.log || true
