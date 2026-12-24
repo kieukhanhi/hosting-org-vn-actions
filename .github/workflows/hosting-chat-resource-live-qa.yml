@@ -1,0 +1,41 @@
+name: Hosting chat guard and conversation production acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['requests/hosting-chat-resource-live-qa.txt']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: 578920059e8d19a99893ee7498f176ff99902db4
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: astro
+          persist-credentials: false
+          sparse-checkout: public/agent/chat-runtime.js
+          sparse-checkout-cone-mode: false
+      - name: Verify production routes, exact runtime, menu and bounded cache
+        env:
+          WP_ADMIN_USERNAME: ${{secrets.WP_ADMIN_USERNAME}}
+          WP_ADMIN_PASSWORD: ${{secrets.WP_ADMIN_PASSWORD}}
+        run: python3 scripts/hosting/chat-resource-live-qa.py
+      - name: Inspect only Hosting's published RAG index URL origins
+        if: success()
+        env:
+          ENV_FILE: ${{secrets.ENV_FILE}}
+          SOURCE_REPO_PAT: ${{secrets.SOURCE_REPO_PAT}}
+          FTP_SERVER: ${{secrets.FTP_SERVER}}
+          FTP_USERNAME: ${{secrets.FTP_USERNAME}}
+          FTP_PASSWORD: ${{secrets.FTP_PASSWORD}}
+          ESC_FTPS_CA_PEM: ${{secrets.ESC_FTPS_CA_PEM}}
+          HOSTING_WP_ORIGIN: https://admin.hosting.org.vn
+          ASTRO_FTP_TARGET: /domains/webnew.hosting.org.vn/public_html/
+        run: python3 scripts/hosting/with-hosting-env.py chat-resource-rag-readback.py

@@ -31,7 +31,7 @@ ALLOWED = {
     ("persistent_cache.py", "restore"), ("persistent_cache.py", "save"),
     ("github_private_cache.py", "read-pointer"), ("github_private_cache.py", "restore"),
     ("github_private_cache.py", "prepare-save"), ("github_private_cache.py", "verify-saved"),
-    ("github_private_cache.py", "publish-pointer"),
+    ("github_private_cache.py", "publish-pointer"), ("chat-resource-rag-readback.py",),
 }
 
 
