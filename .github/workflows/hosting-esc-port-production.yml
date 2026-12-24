@@ -34,8 +34,8 @@ jobs:
           src=read('https://api.github.com/repos/kieukhanhi/hosting-org-vn-astro/branches/main',os.environ['SOURCE_REPO_PAT'])
           assert src['commit']['sha']==q['source_sha'],'Hosting Astro source moved'
           run=read('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(q['qa_run']),os.environ['GH_TOKEN'])
-          expected_workflow='.github/workflows/hosting-promo-alias-qa.yml' if q.get('mode')=='qa' else '.github/workflows/build-hosting.yml'
-          assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==q['qa_head'] and run['path'].startswith(expected_workflow),'Isolated Hosting source/build was not verified'
+          expected_workflows=('.github/workflows/hosting-promo-alias-qa.yml','.github/workflows/hosting-page-live-astro-qa.yml') if q.get('mode')=='qa' else ('.github/workflows/build-hosting.yml',)
+          assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==q['qa_head'] and run['path'].startswith(expected_workflows),'Isolated Hosting source/build was not verified'
           print('HOSTING_PORT_SOURCE_AND_QA_VERIFIED='+q['source_sha'])
           PY
       - name: Dispatch and track existing Hosting Full Build
