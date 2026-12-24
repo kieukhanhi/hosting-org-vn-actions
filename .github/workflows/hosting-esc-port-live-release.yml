@@ -71,6 +71,8 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
             wp-content/plugins/esc-table/admin/js/esc-column-schema.js
+            wp-content/plugins/esc-table/admin/css/esc-cell-visual-preview.css
+            wp-content/plugins/esc-table/admin/js/esc-cell-visual-preview.js
             wp-content/plugins/esc-table/classes/class-import.php
             wp-content/plugins/esc-table/includes/esc-column-schema.php
             wp-content/plugins/esc-table/models/model-table.php
@@ -106,6 +108,8 @@ jobs:
             wp-content/plugins/github-trigger/hosting-live-worker.php
             wp-content/plugins/github-trigger/hosting-live-publish.php
             wp-content/plugins/esc-table/admin/js/esc-column-schema.js
+            wp-content/plugins/esc-table/admin/css/esc-cell-visual-preview.css
+            wp-content/plugins/esc-table/admin/js/esc-cell-visual-preview.js
             wp-content/plugins/esc-table/classes/class-import.php
             wp-content/plugins/esc-table/includes/esc-column-schema.php
             wp-content/plugins/esc-table/models/model-table.php
