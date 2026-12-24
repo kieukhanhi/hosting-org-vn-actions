@@ -1,0 +1,99 @@
+name: Hosting public chat guard isolated QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-public-chat-guard-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hosting-public-chat-guard-qa
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: guard_test
+          MYSQL_DATABASE: guard_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pguard_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 55bd10d5c3890df4c2e4019be05ac12f830a3118
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: php-base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-astro
+          ref: 578920059e8d19a99893ee7498f176ff99902db4
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          path: astro
+          persist-credentials: false
+      - name: PHP baseline fails without guard, candidate passes with isolated actual MySQL
+        run: |
+          set -euo pipefail
+          test "$(git -C php rev-parse HEAD)" = "55bd10d5c3890df4c2e4019be05ac12f830a3118"
+          test "$(git -C php-base rev-parse HEAD)" = "a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022"
+          root=wp-content/mu-plugins
+          cp php/$root/tests/esc-public-chat-guard-regression.php php-base/$root/tests/
+          if php php-base/$root/tests/esc-public-chat-guard-regression.php > /tmp/hosting-guard-red.log 2>&1; then echo 'baseline unexpectedly passed'; exit 1; fi
+          grep -q 'PublicChatGuard.php' /tmp/hosting-guard-red.log
+          echo HOSTING_GUARD_RED=PASS
+          cd php
+          for file in $root/esc-agent.php $root/esc-zz-agent-{llm-manager,conversations}.php $root/esc-agent/src/Core/{Agent,ConversationAudit,PublicChatGuard}.php $root/tests/esc-public-chat-guard-regression.php; do php -l "$file"; done
+          for name in esc-agent-conversation-admin-regression esc-domain-agent-regression esc-rag-regression esc-agent-contextual-suggestions-regression esc-product-spec-extractor-regression esc-product-detail-lookup-regression esc-promotion-skill-regression esc-rag-tablepress-addon-regression esc-llm-regression esc-public-chat-guard-regression; do php "$root/tests/$name.php"; done
+          grep -q "hosting_ai_models_not_configured" "$root/esc-zz-agent-llm-manager.php"
+          grep -q "add_submenu_page('esc-ai-admin-agent'" "$root/esc-zz-agent-conversations.php"
+          grep -q "current_user_can('manage_options')" "$root/esc-zz-agent-conversations.php"
+          echo HOSTING_PHP_GUARD_AND_MENU_QA=PASS
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Actual edge module, bounded request parsing and Hosting-only host proof
+        working-directory: astro
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "578920059e8d19a99893ee7498f176ff99902db4"
+          node --check public/agent/chat-runtime.js
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {guardHeaders, readGuardedChatBody} from './src/lib/agent/publicChatGuard.ts';
+          const config={wooSecret:'qa-only',turnstileSecret:'fake',siteKey:'qa-site',trustClientAddress:false};
+          const fake=(hostname)=>async()=>new Response(JSON.stringify({success:true,action:'esc_chat_guard',hostname}));
+          const a=await guardHeaders(config,'test','en','token',()=>{throw Error('untrusted')},fake('webnew.hosting.org.vn'));
+          assert.equal(a['x-esc-agent-challenge-mode'],'verified');
+          assert.equal(a['x-esc-locale'],'en');
+          assert(!a['x-esc-agent-ip']);
+          for(const hostname of ['esc.vn','evil.example','member.esc.vn']){
+            const b=await guardHeaders(config,'test','vi','token',()=>'',fake(hostname));
+            assert.equal(b['x-esc-agent-challenge-mode'],'enabled');
+          }
+          const noProof=await guardHeaders({...config,turnstileSecret:''},'test','vi','token',()=>'',fake('webnew.hosting.org.vn'));
+          assert(!noProof['x-esc-agent-challenge-mode']);
+          const ip=await guardHeaders({...config,trustClientAddress:true,turnstileSecret:''},'test','vi',null,()=> '8.8.8.8');
+          assert.equal(ip['x-esc-agent-ip'],'8.8.8.8');
+          const req=data=>new Request('https://webnew.hosting.org.vn/api/agent/chat',{method:'POST',body:JSON.stringify(data)});
+          assert.equal((await readGuardedChatBody(req({message:'hello',sessionId:'abc_1'}))).message,'hello');
+          await assert.rejects(()=>readGuardedChatBody(req({message:'x'.repeat(40000),sessionId:'abc'})));
+          await assert.rejects(()=>readGuardedChatBody(req({message:'hi',sessionId:'bad session'})));
+          await assert.rejects(()=>readGuardedChatBody(req({message:{x:1},sessionId:'abc'})));
+          console.log('HOSTING_ASTRO_GUARD_QA=PASS');
+          JS
