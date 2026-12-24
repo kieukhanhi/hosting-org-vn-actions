@@ -17,4 +17,13 @@ jobs:
           m=read(site+'/data/hosting-live-mounts.json');pages=m['pageRoutes'];route='/domain-application-forms';rec=pages[route]
           print('HOSTING_PAGE_PUBLIC_READ_ONLY_PASS count='+str(len(pages))+' identities='+str(len({r['id'] for r in pages.values()}))+' qa_route='+route+' qa_page_id='+str(rec['id']))
           print('HOSTING_PAGE_NATIVE_EDIT_URL='+wp+'/wp-admin/post.php?post='+str(rec['id'])+'&action=edit')
+          legacy=read(wp+'/wp-json/astro/v1/get-page-logs')
+          with urllib.request.urlopen(urllib.request.Request(wp+'/wp-json/astro/v1/get-page-logs?include_registry=1&public_page_qa='+str(int(time.time())),headers={'Cache-Control':'no-cache'}),timeout=20) as r:combined=json.load(r)
+          assert isinstance(legacy,list) and isinstance(combined,dict) and isinstance(combined.get('logs'),list) and isinstance(combined.get('registry'),list)
+          def summaries(rows):return [{'action':r.get('action'),'revision':bool(r.get('revision')),'page_id':(r.get('page') or {}).get('id')} for r in rows if int(r.get('id',0))==int(rec['id'])]
+          print('HOSTING_PAGE_NATIVE_HANDOFF legacy='+json.dumps(summaries(legacy))+' combined='+json.dumps(summaries(combined['logs'])))
+          import hashlib
+          for path in ('/',route):
+           with urllib.request.urlopen(urllib.request.Request(site+path+'?readonly_qa='+str(int(time.time())),headers={'Cache-Control':'no-cache'}),timeout=20) as r:body=r.read()
+           print('HOSTING_PAGE_PUBLIC_CONTENT_HASH route='+path+' sha256='+hashlib.sha256(body).hexdigest())
           PY
