@@ -11,6 +11,9 @@ jobs:
         with:
           repository: kieukhanhi/hosting-org-vn-php
           token: ${{ secrets.SOURCE_REPO_PAT }}
-          ref: 7cfd4291e37796869de7a9c95472bc01e4ec7ec6
+          ref: ef240717bf7ed57877acc36c41a4474c207bb3d4
           persist-credentials: false
-      - run: php tests/hosting-live-page-regression.php
+      - run: |
+          for f in wp-content/plugins/github-trigger/hosting-live-{publish,worker,spool}.php wp-content/plugins/github-trigger/pages/endpoint.php; do php -l "$f"; done
+          php tests/hosting-live-page-regression.php
+          php tests/hosting-live-banner-regression.php
