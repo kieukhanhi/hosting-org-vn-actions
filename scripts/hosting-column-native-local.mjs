@@ -74,6 +74,45 @@ try{
  assert.equal(map.description.input_type,'editor');assert.equal(map.enabled.input_type,'checkbox');
  const fields=Object.fromEntries(initial.fields.map(f=>[f.name,f.type]));
  assert.equal(fields.description,'richtext');assert.equal(fields.enabled,'checkbox');assert.ok(['image','readonly'].includes(fields.image));assert.equal(fields.link,'url');
+
+ // Existing inherited Advanced Editor visual preview must remain fully usable
+ // after the native view source deployment, including both existing assets.
+ const beforeImage=initial.table.data[2][4];
+ const openCell=async()=>{
+   await page.evaluate(()=>{tp.editor.updateSelectionFromCoords(4,2,4,2);tp.callbacks.advanced_editor.open_dialog()});
+   await page.locator('#advanced-editor:visible').waitFor();
+ };
+ const okay=async()=>{await page.locator('.ui-dialog:has(#advanced-editor) button.button-ok').click();await page.locator('#advanced-editor:visible').waitFor({state:'hidden'});};
+ await openCell();
+ assert.equal(await page.locator('#advanced-editor-content').inputValue(),beforeImage);
+ await page.locator('#esc-table-tab-visual').click();
+ const previewImage=page.frameLocator('#esc-table-visual-frame').locator('img');
+ await previewImage.waitFor({state:'attached'});
+ assert.equal(await previewImage.getAttribute('src'),'/wp-content/uploads/fixture.webp');
+ await page.locator('#esc-table-image-editor').waitFor({state:'visible'});
+ await page.locator('#esc-table-new-attribute').fill('alt');
+ await page.locator('#esc-table-new-value').fill('QA Alt & 100%');
+ await page.locator('#esc-table-attribute-add-button').click();
+ const editedImage=beforeImage.replace(/>$/,' alt="QA Alt &amp; 100%">');
+ await page.waitForFunction(expected=>document.querySelector('#advanced-editor-content').value===expected,editedImage);
+ await page.waitForFunction(()=>document.querySelector('#esc-table-visual-frame').contentDocument?.querySelector('img')?.getAttribute('alt')==='QA Alt & 100%');
+ await page.locator('#esc-table-new-attribute').fill('onerror');
+ await page.locator('#esc-table-new-value').fill('alert(1)');
+ await page.locator('#esc-table-attribute-add-button').click();
+ assert.equal(await page.locator('#advanced-editor-content').inputValue(),editedImage);
+ await page.locator('#esc-table-image-message.esc-image-error').waitFor({state:'visible'});
+ await page.locator('#esc-table-tab-html').click();
+ assert.equal(await page.locator('#advanced-editor-content').inputValue(),editedImage);
+ await okay();await save(page);
+ const savedVisual=read(id);
+ assert.equal(savedVisual.table.data[2][4],editedImage);
+ assert.deepEqual(savedVisual.table.data[2].slice(0,4),initial.table.data[2].slice(0,4));
+ assert.deepEqual(savedVisual.table.options.esc_column_schema,initial.table.options.esc_column_schema);
+ await openCell();
+ await page.locator('#advanced-editor-content').fill(beforeImage);
+ await okay();await save(page);
+ assert.deepEqual(read(id).table.data,initial.table.data);
+ console.log('HOSTING_NATIVE_CELL_VISUAL_PREVIEW_IMAGE_ATTRIBUTE_SAVE_RESTORE_PASS');
  // Invoke the actual TablePress Duplicate action, not the standalone adapter.
  const nativeDuplicate=await page.evaluate(()=>{
    tp.editor.updateSelectionFromCoords(1,0,1,tp.editor.options.data.length-1);
