@@ -1,0 +1,49 @@
+name: Hosting native WordPress Agent isolated QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-chat-guard-native-qa.yml']
+permissions:
+  contents: read
+jobs:
+  wp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root-only
+          MYSQL_DATABASE: escfixture
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pfixture-root-only"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 3234c452705c4c2d7362c1ce8d138a096195e91c
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: backend
+          persist-credentials: false
+          sparse-checkout: |
+            /wp-load.php
+            /wp-settings.php
+            /wp-blog-header.php
+            /wp-login.php
+            /index.php
+            /wp-admin/
+            /wp-includes/
+            /wp-content/mu-plugins/esc-agent*
+            /wp-content/mu-plugins/esc-ai*
+            /wp-content/mu-plugins/esc-zz-agent*
+            /wp-content/mu-plugins/esc-rag*
+          sparse-checkout-cone-mode: false
+      - name: Native WordPress install and independent fake provider
+        run: bash scripts/hosting/chat-guard-native-local.sh
