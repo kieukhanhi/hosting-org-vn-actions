@@ -368,6 +368,45 @@ def page_live_endpoint_predecessor(source):
  assert sha(source)=='da915ee4c82480edab284f9502d38e0bea8ec37de5714c853782341e14982a5c','Audited legacy endpoint reconstruction differs'
  return source
 
+
+def page_live_verify(req):
+ # Read-only verification of the exact manually saved published Page, no writes.
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ assert req['qa_page_id']==52704 and req['qa_route']=='/domain-application-forms'
+ marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=page_live_verify'))
+ assert marker['commit']==req['astro'] and marker['release_id']==req['release_id']
+ receipt=signed.post(cfg,{'action':'check','host':cfg['host'],'target':cfg['target']})
+ assert receipt.get('hosting_live_enabled') is True and receipt.get('hosting_live_epoch_version')==1
+ epoch=receipt.get('hosting_live_epoch');assert isinstance(epoch,str)
+ diagnostic=receipt.get('hosting_live_diagnostics',{})
+ assert diagnostic.get('last_result')=='published' and 'page:52704' not in diagnostic.get('failures',{}),'Page worker not published'
+ print('HOSTING_PAGE_NATIVE_WORKER receipt=published duration_ms='+str(diagnostic.get('duration_ms')),flush=True)
+ root=cfg['target'].rstrip('/').rsplit('/',1)[0]
+ path=root+'/.hosting-org-vn-live/current.json'
+ ftp=b.transport.connect()
+ try:
+  data=io.BytesIO()
+  def take(chunk):
+   if data.tell()+len(chunk)>20*1024*1024:raise RuntimeError('Private overlay cap exceeded')
+   data.write(chunk)
+  ftp.retrbinary('RETR '+path,take)
+  overlay=json.loads(data.getvalue())
+  assert overlay.get('generation')==req['astro'] and overlay.get('baseRelease')==req['release_id'] and overlay.get('epoch')==epoch
+  assert 52704 in overlay.get('changedPages',[])
+  assert set(overlay.get('pageSnapshots',{}))=={req['qa_route']}
+  effective=overlay['pageSnapshots'][req['qa_route']]
+  assert int(effective['id'])==52704 and effective['slug']==req['qa_route'][1:]
+  assert req['qa_route'] in overlay.get('pages',{}) and '/' not in overlay.get('pages',{})
+  print('HOSTING_PAGE_NATIVE_PRIVATE_OVERLAY_PASS route='+req['qa_route']+' page_id=52704 unrelated_home=unchanged marker=unchanged',flush=True)
+ finally:ftp.close()
+ legacy=json.loads(get(cfg['backend']+'/wp-json/astro/v1/get-page-logs?port=page_live_verify'))
+ combined=json.loads(get(cfg['backend']+'/wp-json/astro/v1/get-page-logs?include_registry=1&port=page_live_verify'))
+ for rows in (legacy,combined['logs']):
+  matches=[r for r in rows if int(r.get('id',0))==52704]
+  assert len(matches)==1 and matches[0]['action']=='modify' and not matches[0].get('revision') and matches[0]['page']['id']==52704
+ assert json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=page_live_verify'))==marker
+ print('HOSTING_PAGE_NATIVE_HANDOFF_PASS legacy_and_combined=1 actual_revision_ack=1 full_build_unchanged=1')
+
 def page_live_main(req):
  files=tuple('wp-content/plugins/github-trigger/'+n for n in ('hosting-live-publish.php','hosting-live-spool.php','pages/endpoint.php','hosting-live-worker.php'))
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
@@ -413,6 +452,7 @@ def page_live_main(req):
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='page_live_verify':return page_live_verify(req)
  if req.get('mode')=='page_live_audit':return page_live_audit(req)
  if req.get('mode')=='page_live':return page_live_main(req)
  if req.get('mode')=='banner_static':return banner_static_main(req)
