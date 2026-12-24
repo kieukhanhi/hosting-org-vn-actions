@@ -449,9 +449,30 @@ def page_live_main(req):
   print('HOSTING_PAGE_LIVE_PHP_DEPLOY_PASS files=4')
  finally:ftp.close()
 
+
+COLUMN_FILES=("wp-content/plugins/esc-table/includes/esc-column-schema.php","wp-content/plugins/esc-table/admin/js/esc-column-schema.js","wp-content/plugins/esc-table/esc-table.php","wp-content/plugins/esc-table/models/model-table.php","wp-content/plugins/esc-table/classes/class-import.php","wp-content/plugins/esc-table/controllers/controller-admin_ajax.php","wp-content/plugins/esc-table/views/view-edit.php","wp-content/themes/vibe-code-theme/inc/tablepress/index.php","wp-content/plugins/esc-visual-builder/includes/change-index.php","wp-content/plugins/esc-visual-builder/includes/item-manager.php","wp-content/plugins/esc-visual-builder/includes/item-section-ui.php","wp-content/plugins/esc-visual-builder/esc-visual-builder.php",)
+COLUMN_NEW=tuple(p for p in COLUMN_FILES if p.endswith(('esc-column-schema.php','esc-column-schema.js')))
+def column_schema_audit(req):
+ # Only read exact scoped runtime predecessor hashes, no uploads or content.
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=column_schema_audit'))
+ assert marker['commit']==req['astro']
+ before=signed.post(cfg,{'action':'check','host':cfg['host'],'target':cfg['target']})
+ assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
+ print('HOSTING_COLUMNS_AUDIT_MARKER commit='+marker['commit']+' release='+marker['release_id'],flush=True)
+ ftp=b.transport.connect()
+ try:
+  for p in COLUMN_FILES:
+   old=None if p in COLUMN_NEW else sha((Path('backend-base')/p).read_bytes())
+   present=live.current(ftp,live.LIVE+p)
+   print('HOSTING_COLUMNS_PREDECESSOR '+p+' expected='+str(old)+' actual='+str(present),flush=True)
+  print('HOSTING_COLUMNS_AUDIT_READ_ONLY_PASS',flush=True)
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='column_schema_audit':return column_schema_audit(req)
  if req.get('mode')=='page_live_verify':return page_live_verify(req)
  if req.get('mode')=='page_live_audit':return page_live_audit(req)
  if req.get('mode')=='page_live':return page_live_main(req)
