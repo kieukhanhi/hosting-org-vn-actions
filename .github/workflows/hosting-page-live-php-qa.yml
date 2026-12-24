@@ -11,7 +11,7 @@ jobs:
         with:
           repository: kieukhanhi/hosting-org-vn-php
           token: ${{ secrets.SOURCE_REPO_PAT }}
-          ref: af790c525fa28064729a1232a6da0bbdadea056b
+          ref: 7b40613853a4e63c3914fa083805b7a480679104
           persist-credentials: false
       - run: |
           for f in wp-content/plugins/github-trigger/hosting-live-{publish,worker,spool}.php wp-content/plugins/github-trigger/pages/endpoint.php; do php -l "$f"; done
