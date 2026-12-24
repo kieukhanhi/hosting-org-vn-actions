@@ -331,9 +331,48 @@ def banner_static_main(req):
  finally:ftp.close()
 
 
+
+def page_live_main(req):
+ files=tuple('wp-content/plugins/github-trigger/'+n for n in ('hosting-live-publish.php','hosting-live-spool.php','pages/endpoint.php','hosting-live-worker.php'))
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ marker_url='https://webnew.hosting.org.vn/hosting-live-release.json?port=page_live'
+ marker=json.loads(get(marker_url))
+ assert marker['commit']==req['astro'] and marker['release_id']==req['release_id'],'Compatible Astro production marker changed'
+ manifest=json.loads(get('https://webnew.hosting.org.vn/data/hosting-live-mounts.json?port=page_live'))
+ assert manifest.get('format')==2 and manifest.get('pageRoutes'),'Page Live routes not indexed'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
+ old={p:(Path('backend-base')/p).read_bytes() for p in files}
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ assert all(new[p]!=old[p] and new[p].startswith(b'<?php') for p in files)
+ live.FILES=files;live.NEW=()
+ def verify():
+  after=signed.post(cfg,common)
+  assert after.get('hosting_live_enabled') is True and after.get('hosting_live_epoch_version')==1
+  assert json.loads(get(marker_url))==marker,'Full Build marker changed unexpectedly'
+  for route in ('/','/trang-chu'):
+   body=get('https://webnew.hosting.org.vn'+route+'?port=page_live')
+   assert b'<!--esc-page-html:' in body and b'<!--esc-page-seo:basic:begin-->' in body,'Page marker absent '+route
+  print('HOSTING_PAGE_LIVE_RUNTIME_PASS signed_fence=1 marker_unchanged=1 public_smoke=2')
+ ftp=b.transport.connect()
+ try:
+  for p in files:assert live.current(ftp,live.LIVE+p)==sha(old[p]),'Unexpected production predecessor '+p
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as z:
+   for p,x in old.items():z.writestr(p,x)
+   z.writestr('manifest.json',json.dumps({p:sha(x) for p,x in old.items()}))
+  data=pack.getvalue();dest=live.WP_ROOT+'/.hosting-page-live-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(data));assert live.current(ftp,dest)==sha(data)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_PAGE_LIVE_PHP_DEPLOY_PASS files=4')
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='page_live':return page_live_main(req)
  if req.get('mode')=='banner_static':return banner_static_main(req)
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
