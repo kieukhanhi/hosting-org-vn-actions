@@ -469,9 +469,54 @@ def column_schema_audit(req):
   print('HOSTING_COLUMNS_AUDIT_READ_ONLY_PASS',flush=True)
  finally:ftp.close()
 
+
+def column_schema_main(req):
+ # Code-only native editor release. No WordPress content or settings writes.
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ marker_url='https://webnew.hosting.org.vn/hosting-live-release.json?port=column_schema'
+ marker=json.loads(get(marker_url))
+ assert marker['commit']==req['astro'] and marker['release_id']==req['release_id'],'Hosting public build changed before editor release'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
+ files=COLUMN_FILES
+ old={p:None if p in COLUMN_NEW else (Path('backend-base')/p).read_bytes() for p in files}
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ assert all(new[p] and new[p]!=old[p] and len(new[p])<1024*1024 for p in files)
+ assert set(req['predecessors'])==set(files)
+ assert all((None if old[p] is None else sha(old[p]))==req['predecessors'][p] for p in files),'Exact audited predecessor reconstruction mismatch'
+ live.FILES=files;live.NEW=COLUMN_NEW
+ def verify():
+  after=signed.post(cfg,common)
+  assert after.get('hosting_live_enabled') is True and after.get('hosting_live_epoch_version')==1
+  assert json.loads(get(marker_url))==marker,'Unexpected Full Build marker change'
+  for route in ('/','/trang-chu'):
+   body=get('https://webnew.hosting.org.vn'+route+'?port=column_schema')
+   assert len(body)>1000,'Public route smoke failed '+route
+  table=json.loads(get(cfg['backend']+'/wp-json/tablepress/v1/table/home_00?port=column_schema'))
+  assert table.get('success') is True and isinstance(table.get('items'),list)
+  assert 'esc_column_schema' not in table and 'esc_column_schema' not in (table.get('meta') or {}),'Private column options unintentionally exposed'
+  js='wp-content/plugins/esc-table/admin/js/esc-column-schema.js'
+  assert sha(get(cfg['backend']+'/'+js+'?port=column_schema'))==sha(new[js]),'Native editor JS delivery differs from exact source'
+  print('HOSTING_COLUMNS_RUNTIME_PASS marker_unchanged=1 live_enabled=1 public_smoke=2 private_schema=1 js_sha=1',flush=True)
+ ftp=b.transport.connect()
+ try:
+  for p in files:assert live.current(ftp,live.LIVE+p)==req['predecessors'][p],'Unexpected production predecessor '+p
+  ftp.cwd(live.WP_ROOT);pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   for p,data in old.items():
+    if data is not None:archive.writestr(p,data)
+   archive.writestr('manifest.json',json.dumps(req['predecessors']))
+  data=pack.getvalue();dest=live.WP_ROOT+'/.hosting-column-schema-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(data));assert live.current(ftp,dest)==sha(data)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_COLUMNS_PHP_DEPLOY_PASS files='+str(len(files)),flush=True)
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='column_schema':return column_schema_main(req)
  if req.get('mode')=='column_schema_audit':return column_schema_audit(req)
  if req.get('mode')=='page_live_verify':return page_live_verify(req)
  if req.get('mode')=='page_live_audit':return page_live_audit(req)
