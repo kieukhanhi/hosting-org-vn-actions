@@ -15,6 +15,13 @@ def request(url):
  except urllib.error.HTTPError as exc:return str(exc.code)
  except (urllib.error.URLError,TimeoutError):return 'timeout'
 try:
+ if 'SNAPSHOT_ONLY' in open('requests/hosting-chat-resource-live-qa.txt').read():
+  state,active=snapshot();progress={}
+  if active:
+   buf=io.BytesIO();ftp.retrbinary('RETR '+root+'/build.json',buf.write)
+   meta=json.loads(buf.getvalue());progress={k:int(meta.get(k,0)) for k in ('offset','indexed','skipped','started')}
+  print('HOSTING_RAG_SNAPSHOT active='+str(active)+' progress='+json.dumps(progress)+' ready_origin='+str((state or {}).get('origin','missing'))+' ready_documents='+str((state or {}).get('documents',0))+' ready_at='+str((state or {}).get('indexed_at','missing')),flush=True)
+  raise SystemExit(0)
  last_status=('initial','initial')
  for attempt in range(24):
   state,active=snapshot()
