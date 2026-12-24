@@ -46,6 +46,14 @@ jobs:
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
               assert re.fullmatch('[0-9a-f]{64}',p['planner_sha256'])
+          if p.get('mode')=='ai_chat_resource_guard':
+              import urllib.request
+              assert re.fullmatch('[a-f0-9]{40}',p['qa_head'])
+              req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(p['qa_run']),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Chat-Guard'})
+              with urllib.request.urlopen(req,timeout=30) as response:run=json.load(response)
+              assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==p['qa_head'] and run['path'].startswith('.github/workflows/hosting-public-chat-guard-qa.yml')
+              local=open('.github/workflows/hosting-public-chat-guard-qa.yml').read()
+              assert ('ref: '+p['head']) in local and ('ref: '+p['base']) in local,'QA/source pin mismatch'
           if p.get('mode')=='ai_public_guard':
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-agent/src/Core/Planner.php','esc-agent/src/Core/ConversationAudit.php','esc-zz-agent-llm-manager.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
@@ -88,8 +96,12 @@ jobs:
             wp-content/mu-plugins/esc-ai-admin-agent.php
             wp-content/mu-plugins/esc-ai-connector.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
-            wp-content/mu-plugins/esc-agent/src/Core/Planner.php
+            wp-content/mu-plugins/esc-agent.php
+            wp-content/mu-plugins/esc-agent/src/Core/PublicChatGuard.php
+            wp-content/mu-plugins/esc-agent/src/Core/Agent.php
             wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php
+            wp-content/mu-plugins/esc-zz-agent-conversations.php
+            wp-content/mu-plugins/esc-agent/src/Core/Planner.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -123,6 +135,11 @@ jobs:
             wp-content/plugins/esc-visual-builder/includes/site-config.php
             wp-content/plugins/esc-visual-builder/includes/text-editor.php
             wp-content/mu-plugins/esc-zz-agent-llm-manager.php
+            wp-content/mu-plugins/esc-agent.php
+            wp-content/mu-plugins/esc-agent/src/Core/PublicChatGuard.php
+            wp-content/mu-plugins/esc-agent/src/Core/Agent.php
+            wp-content/mu-plugins/esc-agent/src/Core/ConversationAudit.php
+            wp-content/mu-plugins/esc-zz-agent-conversations.php
             unzip-v2.php
           sparse-checkout-cone-mode: false
       - name: Signed release after compatible Astro production marker

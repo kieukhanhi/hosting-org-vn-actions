@@ -545,6 +545,71 @@ def column_schema_main(req):
   print('HOSTING_COLUMNS_PHP_DEPLOY_PASS files='+str(len(files)),flush=True)
  finally:ftp.close()
 
+
+def ai_chat_resource_guard_main(req):
+ # Code-only resources guard + conversation navigation. Source checks and rollback
+ # use the existing Hosting FTPS promotion with an immutable predecessor.
+ import subprocess,urllib.error,re
+ mu='wp-content/mu-plugins/'
+ files=tuple(mu+p for p in ('esc-agent/src/Core/PublicChatGuard.php','esc-agent/src/Core/ConversationAudit.php','esc-agent.php','esc-agent/src/Core/Agent.php','esc-zz-agent-llm-manager.php','esc-zz-agent-conversations.php'))
+ assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ marker_url=cfg['frontend']+'/hosting-live-release.json?port=chat-resource-guard'
+ marker=json.loads(get(marker_url))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Hosting public release changed'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
+ old={p:None if p==files[0] else (Path('backend-base')/p).read_bytes() for p in files}
+ new={p:(Path('backend-live')/p).read_bytes() for p in files}
+ assert all(new[p]!=old[p] and new[p].startswith(b'<?php') and len(new[p])<1024*1024 for p in files)
+ for p,value in new.items():
+  assert not re.search(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{25,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9_-]{25,})',value),'Credential-like literal in source'
+  subprocess.run(['php','-l',str(Path('backend-live')/p)],check=True)
+ ftp=b.transport.connect()
+ try:
+  live.FILES=files;live.NEW=(files[0],)
+  predecessors={p:None if old[p] is None else sha(old[p]) for p in files}
+  actual={p:live.current(ftp,live.LIVE+p) for p in files}
+  for p in files:
+   if actual[p]!=predecessors[p]:print('HOSTING_CHAT_GUARD_PREDECESSOR_MISMATCH '+p+' expected='+str(predecessors[p])+' actual='+str(actual[p]),flush=True)
+  assert actual==predecessors,'Exact production predecessor mismatch; no upload'
+  # Merely check presence; never retrieve or inspect private credential data.
+  def vault_presence():return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
+  vault_before=vault_presence()
+  ftp.cwd(live.WP_ROOT);pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   for p,data in old.items():
+    if data is not None:archive.writestr(p,data)
+   archive.writestr('manifest.json',json.dumps(predecessors))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-chat-guard-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled') is True and after.get('hosting_live_epoch_version')==1
+   assert json.loads(get(marker_url))==marker,'Unexpected Full Build during PHP release'
+   routes=json.loads(get(cfg['backend']+'/wp-json/?port=chat-resource-guard'))['routes']
+   assert '/esc-agent/v1/chat' in routes and '/esc-ai-agent/v1/bootstrap' in routes
+   assert len(get(cfg['frontend']+'/?port=chat-resource-guard'))>1000
+   assert vault_presence()==vault_before
+   # Earlier Hosting release established no-model fail-closed before LLM.
+   # Never ask a real model during an unattended deployment.
+   if vault_before==(False,False):
+    body={'message':'Hosting local no-model gate QA','sessionId':'hosting-qa-no-model-'+secrets.token_hex(8)}
+    url=cfg['backend']+'/wp-admin/admin-ajax.php?action=esc_agent_chat_stream'
+    request=urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Content-Type':'application/json','Cache-Control':'no-store'})
+    try:
+     with urllib.request.urlopen(request,timeout=25) as response:code=response.status;data=response.read(65536)
+    except urllib.error.HTTPError as exc:code=exc.code;data=exc.read(65536)
+    assert code==503 and b'hosting_ai_models_not_configured' in data,'Missing no-model safeguard'
+    print('HOSTING_CHAT_NO_MODEL_GATE=PASS')
+   else:print('HOSTING_CHAT_NO_REAL_PROVIDER=PASS configured-key-presence-only')
+   print('HOSTING_CHAT_GUARD_RUNTIME=PASS marker_unchanged=1 vault_unchanged=1 route_smoke=1')
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_CHAT_GUARD_PHP_DEPLOY_PASS files='+str(len(files)),flush=True)
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
@@ -557,6 +622,7 @@ def main():
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
  if req.get('mode')=='ai_admin':return ai_admin_main(req)
  if req.get('mode')=='ai_public_guard':return ai_public_guard_main(req)
+ if req.get('mode')=='ai_chat_resource_guard':return ai_chat_resource_guard_main(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
