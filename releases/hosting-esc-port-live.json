@@ -1,9 +1,1 @@
-{
-  "mode": "banner_static",
-  "head": "7717352cb17e64e0f13bfeeb055b0a759d787cdc",
-  "base": "dca0c713495d4170ed38e04158f38fd44b530793",
-  "astro": "fb053a5911a76e3851daa9d63717970a8286d3d0",
-  "release_id": "51226994991.1",
-  "qa_run": 51340759004,
-  "attempt": 2
-}
+{"mode":"page_live","head":"8aeff8ffa0c1863539e5e04a013cb3ab229b7f57","base":"7717352cb17e64e0f13bfeeb055b0a759d787cdc","astro":"5477466f9a1ffe38aaf09eeba89bfebc876b2b84","release_id":"51490660769.1","qa_run":51490591673,"qa_head":"b3f27383466bdc1a5443478025e8cdca07483544"}
