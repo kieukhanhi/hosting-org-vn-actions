@@ -1,0 +1,44 @@
+name: Hosting Page Live native no-op production QA
+on:
+  push:
+    branches: [main]
+    paths: ['releases/hosting-page-live-production-qa.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hosting-org-vn-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact successful scoped Page deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re,urllib.request
+          q=json.load(open('releases/hosting-page-live-production-qa.json'))
+          assert set(q)=={'astro','release_id','deploy_run','deploy_head'}
+          assert re.fullmatch('[a-f0-9]{40}',q['astro']) and re.fullmatch('[a-f0-9]{40}',q['deploy_head'])
+          assert re.fullmatch('[0-9]+[.][0-9]+',q['release_id']) and type(q['deploy_run']) is int
+          req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(q['deploy_run']),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Page-Live-QA'})
+          with urllib.request.urlopen(req,timeout=30) as r:run=json.load(r)
+          assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==q['deploy_head'] and run['path'].startswith('.github/workflows/hosting-esc-port-live-release.yml')
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+            print('EXPECTED_ASTRO_SHA='+q['astro'],file=f)
+            print('EXPECTED_RELEASE_ID='+q['release_id'],file=f)
+          PY
+      - run: node --check scripts/hosting/hosting-page-live-production-qa.mjs
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify native no-op Page save and exact Full Build handoff
+        env:
+          WP_ADMIN_USERNAME: ${{ secrets.WP_ADMIN_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+        run: node scripts/hosting/hosting-page-live-production-qa.mjs
