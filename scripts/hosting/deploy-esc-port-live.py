@@ -767,6 +767,49 @@ def ai_conversation_label_main(req):
   print('HOSTING_CONVERSATION_LABEL_PHP_DEPLOY=PASS files=1 no_cms_write=1',flush=True)
  finally:ftp.close()
 
+def builder_item_labels_main(req):
+ # Exactly four visible labels; all attributes, handlers and dialogs remain unchanged.
+ import subprocess
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ path='wp-content/plugins/esc-visual-builder/includes/item-section-ui.php'
+ marker_url=cfg['frontend']+'/hosting-live-release.json?port=builder-item-labels'
+ marker=json.loads(get(marker_url))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id']
+ common={'action':'check','host':cfg['host'],'target':cfg['target'],'probe_builder_origin':True}
+ before=signed.post(cfg,common)
+ assert before.get('builder_origin')=='https://webnew.hosting.org.vn' and before.get('builder_parent')=='https://admin.hosting.org.vn' and before.get('hosting_live_enabled') is True
+ old={path:(Path('backend-base')/path).read_bytes()}
+ new={path:(Path('backend-live')/path).read_bytes()}
+ assert sha(old[path])==req['predecessor']
+ expected=old[path]
+ replacements=[["id=\"esc-vb-item-new\">+ Thêm item</button>","id=\"esc-vb-item-new\">Thêm</button>"],["id=\"esc-vb-item-edit\" hidden disabled>Sửa item đang chọn</button>","id=\"esc-vb-item-edit\" hidden disabled>Sửa</button>"],["id=\"esc-vb-item-duplicate\" disabled>Nhân bản item đang chọn</button>","id=\"esc-vb-item-duplicate\" disabled>Nhân bản</button>"],["id=\"esc-vb-item-delete\" hidden disabled style=\"color:#b32d2e;border-color:#b32d2e\">Xóa item đang chọn</button>","id=\"esc-vb-item-delete\" hidden disabled style=\"color:#b32d2e;border-color:#b32d2e\">Xóa</button>"]]
+ for a,z in replacements:
+  assert expected.count(a.encode())==1
+  expected=expected.replace(a.encode(),z.encode())
+ assert expected==new[path]
+ subprocess.run(['php','-l',str(Path('backend-live')/path)],check=True)
+ live.FILES=(path,);live.NEW=()
+ ftp=b.transport.connect()
+ try:
+  assert live.current(ftp,live.LIVE+path)==req['predecessor'],'Builder item UI production predecessor changed'
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   archive.writestr(path,old[path]);archive.writestr('manifest.json',json.dumps({path:req['predecessor']}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-builder-item-labels-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('builder_origin')==before.get('builder_origin') and after.get('builder_parent')==before.get('builder_parent') and after.get('hosting_live_enabled') is True
+   assert json.loads(get(marker_url))==marker
+   routes=json.loads(get(cfg['backend']+'/wp-json/?port=builder-item-labels'))['routes']
+   for route in ('item-schema','insert-item','update-item','delete-item','swap-items'):assert '/esc-builder/v1/'+route in routes
+   print('HOSTING_BUILDER_LABELS_RUNTIME=PASS four_labels_only marker_unchanged=1',flush=True)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_BUILDER_LABELS_PHP_DEPLOY=PASS files=1 no_cms_write=1',flush=True)
+ finally:ftp.close()
+
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
@@ -784,6 +827,7 @@ def main():
  if req.get('mode')=='ai_chat_dependency_audit':return ai_chat_dependency_audit(req)
  if req.get('mode')=='ai_rag_origin_rebuild':return ai_rag_origin_rebuild_main(req)
  if req.get('mode')=='ai_conversation_label':return ai_conversation_label_main(req)
+ if req.get('mode')=='builder_item_labels':return builder_item_labels_main(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
