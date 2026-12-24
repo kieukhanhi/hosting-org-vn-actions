@@ -332,6 +332,29 @@ def banner_static_main(req):
 
 
 
+
+def page_live_audit(req):
+ # Read only the one scoped PHP predecessor which the signed deploy rejected.
+ import difflib
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=page_live_audit'))
+ assert marker['commit']==req['astro'] and marker['release_id']==req['release_id']
+ path='wp-content/plugins/github-trigger/pages/endpoint.php'
+ source=(Path('backend-base')/path).read_bytes()
+ ftp=b.transport.connect()
+ try:
+  data=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+path,data.write);actual=data.getvalue()
+  assert len(actual)<100000 and actual.startswith(b'<?php')
+  assert live.current(ftp,live.LIVE+path)==sha(actual)
+  print('HOSTING_PAGE_ENDPOINT_AUDIT source='+sha(source)+' live='+sha(actual))
+  # Neither file is a credential/config file. Only the audited exact source
+  # difference is returned, with bounded output, no unrelated file reads.
+  diff=''.join(difflib.unified_diff(source.decode('utf-8').splitlines(True),actual.decode('utf-8').splitlines(True),fromfile='repository endpoint',tofile='live endpoint'))
+  assert len(diff)<25000
+  print(diff)
+  print('HOSTING_PAGE_ENDPOINT_AUDIT_READ_ONLY_PASS')
+ finally:ftp.close()
+
 def page_live_main(req):
  files=tuple('wp-content/plugins/github-trigger/'+n for n in ('hosting-live-publish.php','hosting-live-spool.php','pages/endpoint.php','hosting-live-worker.php'))
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
@@ -372,6 +395,7 @@ def page_live_main(req):
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
+ if req.get('mode')=='page_live_audit':return page_live_audit(req)
  if req.get('mode')=='page_live':return page_live_main(req)
  if req.get('mode')=='banner_static':return banner_static_main(req)
  if req.get('mode')=='nested_builder':return nested_builder_main(req)
