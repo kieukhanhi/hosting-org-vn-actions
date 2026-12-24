@@ -70,7 +70,7 @@ sid='hosting_guard_qa_'+os.environ['GITHUB_RUN_ID']+'_'+os.environ['GITHUB_RUN_A
 attempted=False;no_model=False;nonce='';menu_verified=False
 try:
  url,text=admin(page)
- assert urlsplit(url).path=='/wp-admin/admin.php' and 'id="esc-agent-list-panel"' in text and 'Hội thoại AI ESC' in text and 'Cache HIT' in text,'Conversation page not available'
+ assert urlsplit(url).path=='/wp-admin/admin.php' and 'id="esc-agent-list-panel"' in text and 'Hội thoại TC' in text and 'Cache HIT' in text,'Conversation page not available'
  parser=Menu();parser.feed(text);logout=parser.logout
  assert len(parser.parents)==1 and 'toplevel_page_esc-ai-admin-agent' in parser.parents[0] and 'menu-tools' not in parser.parents[0],'Incorrect conversation parent'
  assert 'id="esc-agent-modal"' in text and 'id="esc-agent-ajax-nonce"' in text

@@ -731,6 +731,42 @@ def ai_rag_origin_rebuild_main(req):
   print('HOSTING_RAG_ORIGIN_PHP_DEPLOY_PASS files=1',flush=True)
  finally:ftp.close()
 
+
+def ai_conversation_label_main(req):
+ # Visible text only. Preserve slug, permissions, JS behavior, existing history.
+ import subprocess
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ path='wp-content/mu-plugins/esc-zz-agent-conversations.php'
+ marker_url=cfg['frontend']+'/hosting-live-release.json?port=conversation-label'
+ marker=json.loads(get(marker_url))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id']
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ old={path:(Path('backend-base')/path).read_bytes()}
+ new={path:(Path('backend-live')/path).read_bytes()}
+ previous='Hội thoại AI ESC'.encode();label='Hội thoại TC'.encode()
+ assert sha(old[path])==req['predecessor'] and old[path].count(previous)==6 and old[path].replace(previous,label)==new[path]
+ subprocess.run(['php','-l',str(Path('backend-live')/path)],check=True)
+ live.FILES=(path,);live.NEW=()
+ ftp=b.transport.connect()
+ try:
+  assert live.current(ftp,live.LIVE+path)==req['predecessor'],'Conversation source predecessor changed'
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   archive.writestr(path,old[path]);archive.writestr('manifest.json',json.dumps({path:req['predecessor']}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-conversation-label-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled')
+   assert json.loads(get(marker_url))==marker
+   assert '/esc-agent/v1/chat' in json.loads(get(cfg['backend']+'/wp-json/?port=conversation-label'))['routes']
+   print('HOSTING_CONVERSATION_LABEL_RUNTIME=PASS six_labels_only marker_unchanged=1',flush=True)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_CONVERSATION_LABEL_PHP_DEPLOY=PASS files=1 no_cms_write=1',flush=True)
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
@@ -747,6 +783,7 @@ def main():
  if req.get('mode')=='ai_chat_resource_guard_audit':return ai_chat_resource_guard_audit(req)
  if req.get('mode')=='ai_chat_dependency_audit':return ai_chat_dependency_audit(req)
  if req.get('mode')=='ai_rag_origin_rebuild':return ai_rag_origin_rebuild_main(req)
+ if req.get('mode')=='ai_conversation_label':return ai_conversation_label_main(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'

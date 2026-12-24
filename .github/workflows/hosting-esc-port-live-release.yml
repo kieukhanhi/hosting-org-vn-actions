@@ -46,6 +46,14 @@ jobs:
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
               assert re.fullmatch('[0-9a-f]{64}',p['planner_sha256'])
+          if p.get('mode')=='ai_conversation_label':
+              import urllib.request
+              assert re.fullmatch('[a-f0-9]{64}',p['predecessor']) and re.fullmatch('[a-f0-9]{40}',p['qa_head'])
+              req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(p['qa_run']),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-Conversation-Label'})
+              with urllib.request.urlopen(req,timeout=30) as response:run=json.load(response)
+              assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==p['qa_head'] and run['path'].startswith('.github/workflows/hosting-conversation-label-qa.yml')
+              local=open('.github/workflows/hosting-conversation-label-qa.yml').read()
+              assert ('ref: '+p['head']) in local and ('ref: '+p['base']) in local
           if p.get('mode')=='ai_rag_origin_rebuild':
               import urllib.request
               assert re.fullmatch('[a-f0-9]{64}',p['predecessor'])
