@@ -1,0 +1,16 @@
+name: Hosting Page Live PHP regression
+on:
+  push:
+    branches: [qa/page-live-edit-20261223]
+    paths: ['.github/workflows/hosting-page-live-php-qa.yml']
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          token: ${{ secrets.SOURCE_REPO_PAT }}
+          ref: 7cfd4291e37796869de7a9c95472bc01e4ec7ec6
+          persist-credentials: false
+      - run: php tests/hosting-live-page-regression.php
