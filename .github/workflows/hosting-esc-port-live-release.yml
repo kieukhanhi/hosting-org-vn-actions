@@ -46,6 +46,15 @@ jobs:
               assert set(p['predecessors'])=={'wp-content/mu-plugins/'+n for n in ('esc-ai-connector.php','esc-zz-agent-llm-manager.php','esc-ai-admin-agent.php')}
               assert all(v is None or re.fullmatch('[0-9a-f]{64}',v) for v in p['predecessors'].values())
               assert re.fullmatch('[0-9a-f]{64}',p['planner_sha256'])
+          if p.get('mode')=='ai_rag_origin_rebuild':
+              import urllib.request
+              assert re.fullmatch('[a-f0-9]{64}',p['predecessor'])
+              for run_id,head,path in ((p['qa_run'],p['qa_head'],'.github/workflows/hosting-rag-origin-qa.yml'),(p['native_qa_run'],p['native_qa_head'],'.github/workflows/hosting-chat-guard-native-qa.yml')):
+                  assert type(run_id) is int and re.fullmatch('[a-f0-9]{40}',head)
+                  req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'Hosting-RAG-Origin'})
+                  with urllib.request.urlopen(req,timeout=30) as response:run=json.load(response)
+                  assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==head and run['path'].startswith(path)
+                  assert ('ref: '+p['head']) in open(path).read()
           if p.get('mode')=='ai_chat_resource_guard':
               import urllib.request
               assert re.fullmatch('[a-f0-9]{40}',p['qa_head'])

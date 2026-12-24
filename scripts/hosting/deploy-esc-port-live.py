@@ -693,6 +693,44 @@ def ai_chat_resource_guard_main(req):
  finally:ftp.close()
 
 
+
+def ai_rag_origin_rebuild_main(req):
+ # Only the verified Hosting local RAG publisher changes. Existing cron handles
+ # migration in its normal bounded batches; no direct DB or content writes.
+ import subprocess
+ cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
+ path='wp-content/mu-plugins/esc-zz-agent-rag.php'
+ marker_url=cfg['frontend']+'/hosting-live-release.json?port=rag-origin'
+ marker=json.loads(get(marker_url))
+ assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Hosting public source changed'
+ common={'action':'check','host':cfg['host'],'target':cfg['target']}
+ before=signed.post(cfg,common)
+ old={path:(Path('backend-base')/path).read_bytes()}
+ new={path:(Path('backend-live')/path).read_bytes()}
+ assert sha(old[path])==req['predecessor'] and new[path]!=old[path]
+ subprocess.run(['php','-l',str(Path('backend-live')/path)],check=True)
+ live.FILES=(path,);live.NEW=()
+ ftp=b.transport.connect()
+ try:
+  assert live.current(ftp,live.LIVE+path)==req['predecessor'],'Exact existing RAG predecessor changed'
+  ftp.cwd(live.WP_ROOT)
+  pack=io.BytesIO()
+  with zipfile.ZipFile(pack,'w',zipfile.ZIP_DEFLATED) as archive:
+   archive.writestr(path,old[path])
+   archive.writestr('manifest.json',json.dumps({path:req['predecessor']}))
+  payload=pack.getvalue();dest=live.WP_ROOT+'/.hosting-rag-origin-backup-'+secrets.token_hex(10)+'.zip'
+  ftp.storbinary('STOR '+dest,io.BytesIO(payload));assert live.current(ftp,dest)==sha(payload)
+  def verify():
+   after=signed.post(cfg,common)
+   assert after.get('hosting_live_enabled')==before.get('hosting_live_enabled') and after.get('hosting_live_epoch_version')==before.get('hosting_live_epoch_version')
+   assert json.loads(get(marker_url))==marker,'Unexpected Full Build'
+   routes=json.loads(get(cfg['backend']+'/wp-json/?port=rag-origin'))['routes']
+   assert '/esc-agent/v1/chat' in routes
+   print('HOSTING_RAG_ORIGIN_NATIVE_BOOTSTRAP=PASS marker_unchanged=1',flush=True)
+  live.promote(ftp,old,new,verify)
+  print('HOSTING_RAG_ORIGIN_PHP_DEPLOY_PASS files=1',flush=True)
+ finally:ftp.close()
+
 def main():
  if os.environ.get('HOSTING_WP_ORIGIN')!='https://admin.hosting.org.vn':raise RuntimeError('Wrong Hosting origin')
  req=json.load(open('releases/hosting-esc-port-live.json'))
@@ -708,6 +746,7 @@ def main():
  if req.get('mode')=='ai_chat_resource_guard':return ai_chat_resource_guard_main(req)
  if req.get('mode')=='ai_chat_resource_guard_audit':return ai_chat_resource_guard_audit(req)
  if req.get('mode')=='ai_chat_dependency_audit':return ai_chat_dependency_audit(req)
+ if req.get('mode')=='ai_rag_origin_rebuild':return ai_rag_origin_rebuild_main(req)
  if req.get('mode') in ('ai_public_prompts','ai_public_branding'):return ai_public_prompts_main(req)
  marker=json.loads(get('https://webnew.hosting.org.vn/hosting-live-release.json?port=visibility'))
  assert marker.get('commit')==req['astro'] and marker.get('release_id')==req['release_id'],'Compatible Astro production baseline not installed'
