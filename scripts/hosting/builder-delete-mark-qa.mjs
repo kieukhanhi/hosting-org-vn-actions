@@ -61,7 +61,12 @@ try{
   const action=page.locator('#esc-vb-item-delete'),confirm=page.locator('#esc-vb-item-delete-confirm'),dismiss=page.locator('#esc-vb-item-delete-dismiss');
   const marks=()=>child.locator(marked).evaluateAll(nodes=>nodes.map(n=>n.id).sort());
   const isMarks=(ids)=>wait(async()=>JSON.stringify(await marks())===JSON.stringify([...ids].sort()));
-  const open=async id=>{await child.locator(id).click();await action.click();await wait(()=>confirm.isEnabled());};
+  const pick=async id=>{
+    const table=await child.locator(id).evaluate(n=>n.closest('[data-tablepress-preview]')?.getAttribute('data-tablepress-preview'));
+    await child.locator(id).click({position:{x:5,y:5}});
+    await wait(async()=> (await page.locator('#esc-vb-item-context').innerText()).startsWith(table+' ·') && await action.isVisible()&&await action.isEnabled());
+  };
+  const open=async id=>{await pick(id);await action.click();await wait(()=>confirm.isEnabled());};
   const cancel=async()=>{await dismiss.click();await isMarks([]);};
   await open('#single-card');await isMarks(['single-card']);
   assert.equal(await child.locator('#single-card').evaluate(n=>getComputedStyle(n).outlineColor),'rgb(220, 38, 38)');
@@ -73,10 +78,10 @@ try{
   await page.keyboard.press('Escape');await isMarks([]);assert.equal(writes.length,0);
   await open('#desktop-card');await isMarks(['desktop-card','mobile-card']);await cancel();
   // Invalid schema and canceled in-flight preparation never create a mark.
-  await child.locator('#invalid-card').click();await action.click();
+  await pick('#invalid-card');await action.click();
   await wait(()=>page.locator('#esc-vb-item-delete-status').innerText().then(t=>t.includes('Không tìm thấy')));
   assert.equal(await confirm.isEnabled(),false);assert.deepEqual(await marks(),[]);await cancel();
-  await child.locator('#single-card').click();await wait(()=>action.isEnabled());
+  await pick('#single-card');
   await page.evaluate(()=>fixtureCache.delete('item:single'));delayed=true;await action.click();
   await dismiss.click();await new Promise(r=>setTimeout(r,850));assert.deepEqual(await marks(),[]);assert.equal(writes.length,0);
   // Preview protocol rejects wrong origin, duplicate ownership, and bad indices.
