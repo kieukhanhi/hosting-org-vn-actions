@@ -358,6 +358,16 @@ def page_live_audit(req):
   print('HOSTING_PAGE_ENDPOINT_AUDIT_READ_ONLY_PASS')
  finally:ftp.close()
 
+def page_live_endpoint_predecessor(source):
+ # Match the exact audited legacy production endpoint. The repository's
+ # previous combined registry/SSR addition was not yet installed. Default
+ # legacy response is still unchanged in the new source; combined is opt-in.
+ source=cut(source,b'/**\n * Compact authoritative Page registry',b'function get_astro_page_filtered_logs')
+ source=source.replace(b'function get_astro_page_filtered_logs($request = null)',b'function get_astro_page_filtered_logs()',1)
+ source=cut(source,b"    if ($request instanceof WP_REST_Request && (string) $request->get_param('include_registry') === '1') {",b'    return new WP_REST_Response($final_logs, 200);')
+ assert sha(source)=='da915ee4c82480edab284f9502d38e0bea8ec37de5714c853782341e14982a5c','Audited legacy endpoint reconstruction differs'
+ return source
+
 def page_live_main(req):
  files=tuple('wp-content/plugins/github-trigger/'+n for n in ('hosting-live-publish.php','hosting-live-spool.php','pages/endpoint.php','hosting-live-worker.php'))
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
@@ -370,6 +380,8 @@ def page_live_main(req):
  before=signed.post(cfg,common)
  assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
  old={p:(Path('backend-base')/p).read_bytes() for p in files}
+ endpoint='wp-content/plugins/github-trigger/pages/endpoint.php'
+ old[endpoint]=page_live_endpoint_predecessor(old[endpoint])
  new={p:(Path('backend-live')/p).read_bytes() for p in files}
  assert all(new[p]!=old[p] and new[p].startswith(b'<?php') for p in files)
  live.FILES=files;live.NEW=()
