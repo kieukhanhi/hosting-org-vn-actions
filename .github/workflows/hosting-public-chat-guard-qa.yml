@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: 9ca0a138db41bf6e274694c9512e83564fac8afa
+          ref: a49ed14680b78c136ae2030dc6dabab24740e4fe
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: php
           persist-credentials: false
@@ -50,7 +50,7 @@ jobs:
       - name: PHP baseline fails without guard, candidate passes with isolated actual MySQL
         run: |
           set -euo pipefail
-          test "$(git -C php rev-parse HEAD)" = "9ca0a138db41bf6e274694c9512e83564fac8afa"
+          test "$(git -C php rev-parse HEAD)" = "a49ed14680b78c136ae2030dc6dabab24740e4fe"
           test "$(git -C php-base rev-parse HEAD)" = "a7c02c13b0bfb56c3eda4a10a23b79bfa1db6022"
           root=wp-content/mu-plugins
           cp php/$root/tests/esc-public-chat-guard-regression.php php-base/$root/tests/

@@ -560,7 +560,7 @@ def ai_chat_dependency_audit(req):
  tree=api(repo+'/git/trees/'+req['base']+'?recursive=1')
  assert not tree.get('truncated')
  mu='wp-content/mu-plugins/'
- files=[x for x in tree['tree'] if x.get('type')=='blob' and (re.fullmatch(r'wp-content/mu-plugins/esc-agent/src/(?:Core|Skills)/[A-Za-z0-9_/.-]+[.]php',x['path']) or re.fullmatch(r'wp-content/mu-plugins/esc-(?:zz-)?(?:agent|rag)[A-Za-z0-9_-]*[.]php',x['path']))]
+ files=[x for x in tree['tree'] if x.get('type')=='blob' and (re.fullmatch(r'wp-content/mu-plugins/esc-agent/src/(?:Core|Skills)/[A-Za-z0-9_/.-]+[.]php',x['path']) or re.fullmatch(r'wp-content/mu-plugins/esc-(?:zzz?-)?(?:agent|rag)[A-Za-z0-9_-]*[.]php',x['path']))]
  ftp=b.transport.connect()
  try:
   for x in files:
@@ -568,6 +568,8 @@ def ai_chat_dependency_audit(req):
    if not b.exists(ftp,remote):
     print('HOSTING_AGENT_DEPENDENCY_ABSENT '+p,flush=True);continue
    buf=io.BytesIO();ftp.retrbinary('RETR '+remote,buf.write);data=buf.getvalue()
+   if p.endswith('/CheckDomainSkill.php'):
+    print('HOSTING_SHARED_PUBLIC_ENDPOINTS present='+str(tuple(endpoint in data for endpoint in (b'https://esc.vn/api/checkdomain',b'https://member.esc.vn/checkdomain/checkdomain_member.php'))),flush=True)
    gitsha=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
    if gitsha==x['sha']:print('HOSTING_AGENT_DEPENDENCY_IDENTICAL '+p,flush=True)
    else:
@@ -622,7 +624,7 @@ def ai_chat_resource_guard_main(req):
  # use the existing Hosting FTPS promotion with an immutable predecessor.
  import subprocess,urllib.error,re
  mu='wp-content/mu-plugins/'
- files=tuple(mu+p for p in ('esc-agent/src/Core/PublicChatGuard.php','esc-agent/src/Core/ConversationAudit.php','esc-agent.php','esc-agent/src/Core/Agent.php','esc-zz-agent-llm-manager.php','esc-zz-agent-conversations.php'))
+ files=tuple(mu+p for p in ('esc-agent/src/Core/PublicChatGuard.php','esc-agent/src/Core/ProductSpecExtractor.php','esc-agent/src/Core/ConversationAudit.php','esc-agent/src/Core/Context.php','esc-agent/src/Core/RagIndex.php','esc-agent/src/Core/SkillExecutor.php','esc-agent/src/Skills/CheckDomainSkill.php','esc-agent/src/Skills/ProductDetailSkill.php','esc-agent/src/Skills/ProductSkill.php','esc-agent/src/Skills/PromotionSkill.php','esc-zz-agent-rag.php','esc-agent/src/Core/Agent.php','esc-agent.php','esc-zz-agent-llm-manager.php','esc-zz-agent-conversations.php'))
  assert os.environ.get('HOSTING_WP_ORIGIN')=='https://admin.hosting.org.vn'
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
  marker_url=cfg['frontend']+'/hosting-live-release.json?port=chat-resource-guard'
@@ -631,20 +633,30 @@ def ai_chat_resource_guard_main(req):
  common={'action':'check','host':cfg['host'],'target':cfg['target']}
  before=signed.post(cfg,common)
  assert before.get('hosting_live_enabled') is True and before.get('hosting_live_epoch_version')==1
- old={p:None if p==files[0] else (Path('backend-base')/p).read_bytes() for p in files}
+ old={}
  new={p:(Path('backend-live')/p).read_bytes() for p in files}
- assert all(new[p]!=old[p] and new[p].startswith(b'<?php') and len(new[p])<1024*1024 for p in files)
+ assert all(new[p].startswith(b'<?php') and len(new[p])<1024*1024 for p in files)
  for p,value in new.items():
   assert not re.search(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{25,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9_-]{25,})',value),'Credential-like literal in source'
   subprocess.run(['php','-l',str(Path('backend-live')/p)],check=True)
  ftp=b.transport.connect()
  try:
-  live.FILES=files;live.NEW=(files[0],)
-  predecessors={p:None if old[p] is None else sha(old[p]) for p in files}
+  predecessors=req['predecessors'];assert set(predecessors)==set(files)
+  live.FILES=files;live.NEW=tuple(p for p in files if predecessors[p] is None)
   actual={p:live.current(ftp,live.LIVE+p) for p in files}
   for p in files:
    if actual[p]!=predecessors[p]:print('HOSTING_CHAT_GUARD_PREDECESSOR_MISMATCH '+p+' expected='+str(predecessors[p])+' actual='+str(actual[p]),flush=True)
-  assert actual==predecessors,'Exact production predecessor mismatch; no upload'
+  assert actual==predecessors,'Exact independently audited production predecessor mismatch; no upload'
+  # Back up the actual older Hosting runtime, not assumed repository bytes.
+  for p in files:
+   if actual[p] is None:old[p]=None;continue
+   raw=io.BytesIO();ftp.retrbinary('RETR '+live.LIVE+p,raw.write);old[p]=raw.getvalue()
+   assert sha(old[p])==predecessors[p]
+   assert new[p]!=old[p]
+  domain_path=mu+'esc-agent/src/Skills/CheckDomainSkill.php'
+  # The shared public ESC domain-check endpoints must already be present in Hosting's live implementation.
+  assert all(endpoint in old[domain_path] for endpoint in (b'https://esc.vn/api/checkdomain',b'https://member.esc.vn/checkdomain/checkdomain_member.php')),'Hosting shared domain check endpoints not established; no release'
+  print('HOSTING_CHAT_SHARED_DOMAIN_PROVIDER_PREEXISTING=PASS',flush=True)
   # Merely check presence; never retrieve or inspect private credential data.
   def vault_presence():return tuple(b.exists(ftp,live.WP_ROOT+suffix) for suffix in ('/.esc-ai-key-material/master.hex','/.esc-ai-private/secrets.json'))
   vault_before=vault_presence()

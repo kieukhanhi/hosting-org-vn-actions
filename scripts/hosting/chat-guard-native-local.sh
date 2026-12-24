@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd backend
+mkdir -p fixture
+mv backend fixture/public_html
+cd fixture/public_html
 # Disposable local WP fixture. Do not read a live WordPress configuration.
 cat > wp-config.php <<'PHP'
 <?php
