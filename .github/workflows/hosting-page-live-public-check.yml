@@ -1,0 +1,20 @@
+name: Hosting Page Live read-only public verification
+on:
+  push:
+    branches: [qa/page-live-edit-20261223]
+    paths: ['.github/workflows/hosting-page-live-public-check.yml']
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json,urllib.request,time
+          site='https://webnew.hosting.org.vn';wp='https://admin.hosting.org.vn'
+          def read(u):return json.load(urllib.request.urlopen(urllib.request.Request(u+'?public_page_qa='+str(int(time.time())),headers={'Cache-Control':'no-cache'}),timeout=20))
+          marker=read(site+'/hosting-live-release.json');assert marker['commit']=='5477466f9a1ffe38aaf09eeba89bfebc876b2b84' and marker['release_id']=='51490660769.1'
+          m=read(site+'/data/hosting-live-mounts.json');pages=m['pageRoutes'];route='/domain-application-forms';rec=pages[route]
+          print('HOSTING_PAGE_PUBLIC_READ_ONLY_PASS count='+str(len(pages))+' identities='+str(len({r['id'] for r in pages.values()}))+' qa_route='+route+' qa_page_id='+str(rec['id']))
+          print('HOSTING_PAGE_NATIVE_EDIT_URL='+wp+'/wp-admin/post.php?post='+str(rec['id'])+'&action=edit')
+          PY
