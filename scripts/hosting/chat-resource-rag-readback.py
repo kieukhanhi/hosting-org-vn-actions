@@ -10,20 +10,26 @@ def snapshot():
  return json.loads(ready.getvalue()),b.exists(ftp,root+'/build.json')
 def request(url):
  try:
-  with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Hosting-RAG-Worker-QA'}),timeout=15) as res:res.read(1024)
- except (urllib.error.HTTPError,urllib.error.URLError,TimeoutError):
-  # The ordinary WP cron request may close on background execution.
-  pass
+  with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Hosting-RAG-Worker-QA'}),timeout=15) as res:
+   res.read(1024);return str(res.status)
+ except urllib.error.HTTPError as exc:return str(exc.code)
+ except (urllib.error.URLError,TimeoutError):return 'timeout'
 try:
- for attempt in range(30):
+ last_status=('initial','initial')
+ for attempt in range(24):
   state,active=snapshot()
   origin=urlsplit((state or {}).get('origin','')).hostname
   if state is not None and origin in allowed and not active and state.get('foreign_origin_documents_ignored')==0:break
-  if attempt%5==0:print('HOSTING_RAG_REBUILD_PENDING check='+str(attempt+1),flush=True)
+  if attempt%4==0:
+   progress={}
+   if active:
+    buf=io.BytesIO();ftp.retrbinary('RETR '+root+'/build.json',buf.write)
+    meta=json.loads(buf.getvalue())
+    progress={k:int(meta.get(k,0)) for k in ('offset','indexed','skipped','started')}
+   print('HOSTING_RAG_REBUILD_PENDING check='+str(attempt+1)+' progress='+json.dumps(progress)+' wp_rest_status='+last_status[0]+' wp_cron_status='+last_status[1],flush=True)
   # Use WordPress's own scheduler and cron lock, never invoke arbitrary
   # hooks directly or create a parallel index-building implementation.
-  request('https://admin.hosting.org.vn/wp-json/?hosting_rag_origin_check='+str(time.time_ns()))
-  request('https://admin.hosting.org.vn/wp-cron.php?doing_wp_cron')
+  last_status=(request('https://admin.hosting.org.vn/wp-json/?hosting_rag_origin_check='+str(time.time_ns())),request('https://admin.hosting.org.vn/wp-cron.php?doing_wp_cron'))
   time.sleep(6)
  else:
   print('HOSTING_RAG_READBACK=PENDING official worker not yet complete',flush=True);raise SystemExit(2)
