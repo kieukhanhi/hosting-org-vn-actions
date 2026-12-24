@@ -450,8 +450,8 @@ def page_live_main(req):
  finally:ftp.close()
 
 
-COLUMN_FILES=("wp-content/plugins/esc-table/includes/esc-column-schema.php","wp-content/plugins/esc-table/admin/js/esc-column-schema.js","wp-content/plugins/esc-table/esc-table.php","wp-content/plugins/esc-table/models/model-table.php","wp-content/plugins/esc-table/classes/class-import.php","wp-content/plugins/esc-table/controllers/controller-admin_ajax.php","wp-content/plugins/esc-table/views/view-edit.php","wp-content/themes/vibe-code-theme/inc/tablepress/index.php","wp-content/plugins/esc-visual-builder/includes/change-index.php","wp-content/plugins/esc-visual-builder/includes/item-manager.php","wp-content/plugins/esc-visual-builder/includes/item-section-ui.php","wp-content/plugins/esc-visual-builder/esc-visual-builder.php",)
-COLUMN_NEW=tuple(p for p in COLUMN_FILES if p.endswith(('esc-column-schema.php','esc-column-schema.js')))
+COLUMN_FILES=("wp-content/plugins/esc-table/admin/css/esc-cell-visual-preview.css","wp-content/plugins/esc-table/admin/js/esc-cell-visual-preview.js","wp-content/plugins/esc-table/includes/esc-column-schema.php","wp-content/plugins/esc-table/admin/js/esc-column-schema.js","wp-content/plugins/esc-table/esc-table.php","wp-content/plugins/esc-table/models/model-table.php","wp-content/plugins/esc-table/classes/class-import.php","wp-content/plugins/esc-table/controllers/controller-admin_ajax.php","wp-content/plugins/esc-table/views/view-edit.php","wp-content/themes/vibe-code-theme/inc/tablepress/index.php","wp-content/plugins/esc-visual-builder/includes/change-index.php","wp-content/plugins/esc-visual-builder/includes/item-manager.php","wp-content/plugins/esc-visual-builder/includes/item-section-ui.php","wp-content/plugins/esc-visual-builder/esc-visual-builder.php",)
+COLUMN_NEW=tuple(p for p in COLUMN_FILES if p.endswith(('esc-column-schema.php','esc-column-schema.js','esc-cell-visual-preview.css','esc-cell-visual-preview.js')))
 def column_schema_audit(req):
  # Only read exact scoped runtime predecessor hashes, no uploads or content.
  cfg=signed.configuration();assert cfg['host']=='webnew.hosting.org.vn' and cfg['backend']=='https://admin.hosting.org.vn'
@@ -528,9 +528,9 @@ def column_schema_main(req):
   table=json.loads(get(cfg['backend']+'/wp-json/tablepress/v1/table/home_00?port=column_schema'))
   assert table.get('success') is True and isinstance(table.get('items'),list)
   assert 'esc_column_schema' not in table and 'esc_column_schema' not in (table.get('meta') or {}),'Private column options unintentionally exposed'
-  js='wp-content/plugins/esc-table/admin/js/esc-column-schema.js'
-  assert sha(get(cfg['backend']+'/'+js+'?port=column_schema'))==sha(new[js]),'Native editor JS delivery differs from exact source'
-  print('HOSTING_COLUMNS_RUNTIME_PASS marker_unchanged=1 live_enabled=1 public_smoke=2 private_schema=1 js_sha=1',flush=True)
+  for asset in ('wp-content/plugins/esc-table/admin/js/esc-column-schema.js','wp-content/plugins/esc-table/admin/js/esc-cell-visual-preview.js','wp-content/plugins/esc-table/admin/css/esc-cell-visual-preview.css'):
+   assert sha(get(cfg['backend']+'/'+asset+'?port=column_schema'))==sha(new[asset]),'Native editor asset delivery differs from exact source '+asset
+  print('HOSTING_COLUMNS_RUNTIME_PASS marker_unchanged=1 live_enabled=1 public_smoke=2 private_schema=1 asset_sha=3',flush=True)
  ftp=b.transport.connect()
  try:
   for p in files:assert live.current(ftp,live.LIVE+p)==req['predecessors'][p],'Unexpected production predecessor '+p
