@@ -1,0 +1,47 @@
+name: Hosting conversation label exact patch QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hosting-conversation-label-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: db3ad5bb9a0a143506b0c526575abfaa9adfa054
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kieukhanhi/hosting-org-vn-php
+          ref: 86de6430e700205cd2844f3db27aaede06c8d51b
+          token: ${{secrets.SOURCE_REPO_PAT}}
+          path: source
+          persist-credentials: false
+      - name: Exact five visible labels and regression
+        run: |
+          set -euo pipefail
+          root=wp-content/mu-plugins
+          test "$(git -C baseline rev-parse HEAD)" = "db3ad5bb9a0a143506b0c526575abfaa9adfa054"
+          test "$(git -C source rev-parse HEAD)" = "86de6430e700205cd2844f3db27aaede06c8d51b"
+          cp source/$root/tests/esc-agent-conversation-admin-regression.php baseline/$root/tests/
+          if php baseline/$root/tests/esc-agent-conversation-admin-regression.php >/tmp/label-red 2>&1; then echo 'unexpected baseline pass';exit 1;fi
+          grep -q 'Hội thoại TC' /tmp/label-red
+          python3 - <<'PY'
+          from pathlib import Path
+          p='wp-content/mu-plugins/esc-zz-agent-conversations.php'
+          old=Path('baseline',p).read_bytes()
+          new=Path('source',p).read_bytes()
+          a='Hội thoại AI ESC'.encode();b='Hội thoại TC'.encode()
+          assert old.count(a)==5 and new==old.replace(a,b) and new.count(b)==5
+          print('HOSTING_CONVERSATION_LABEL_ONLY=PASS exact_5_visible_labels')
+          PY
+          cd source
+          php -l "$root/esc-zz-agent-conversations.php"
+          php "$root/tests/esc-agent-conversation-admin-regression.php"
