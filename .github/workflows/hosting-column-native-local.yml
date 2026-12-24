@@ -53,7 +53,7 @@ jobs:
           npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
       - name: Install isolated WordPress and real plugin
         run: bash scripts/hosting-column-local-install.sh
-      - name: Actual native admin Save, stale, copy and import
+      - name: Actual native Advanced Editor preview, Save, stale, copy and import
         run: |
           node --check scripts/hosting-column-native-local.mjs
           node scripts/hosting-column-native-local.mjs
