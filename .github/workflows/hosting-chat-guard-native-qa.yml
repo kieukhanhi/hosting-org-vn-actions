@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kieukhanhi/hosting-org-vn-php
-          ref: 3234c452705c4c2d7362c1ce8d138a096195e91c
+          ref: 9ca0a138db41bf6e274694c9512e83564fac8afa
           token: ${{secrets.SOURCE_REPO_PAT}}
           path: backend
           persist-credentials: false

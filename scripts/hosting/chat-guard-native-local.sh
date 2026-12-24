@@ -37,12 +37,14 @@ cat >fixture-install.php <<'PHP'
 <?php
 define('WP_INSTALLING',true);
 require __DIR__.'/wp-load.php';
-require ABSPATH.'wp-admin/includes/upgrade.php';
+require_once ABSPATH.'wp-admin/includes/upgrade.php';
 add_filter('pre_wp_mail',static fn()=>true);
 wp_install('ESC Agent native fixture','escfixtureadmin','fixture@example.test',false,'','fixture-admin-only-password');
 echo "HOSTING_NATIVE_WP_INSTALL=PASS\n";
 PHP
+mv wp-content/mu-plugins wp-content/mu-plugins-fixture-staging
 php fixture-install.php
+mv wp-content/mu-plugins-fixture-staging wp-content/mu-plugins
 cat >fixture-configure.php <<'PHP'
 <?php
 require __DIR__.'/wp-load.php';
